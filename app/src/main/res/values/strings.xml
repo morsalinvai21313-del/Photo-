@@ -234,4 +234,74 @@
     <string name="export_in_progress">Rendering full-resolution export…</string>
     <string name="export_success">Saved %1$s (%2$d×%3$d) to Pictures/Pixora</string>
     <string name="export_error_generic">Export failed: %1$s</string>
+
+    <!-- Phase 03B: Additional Crop, Rotate, Text, Stickers, Background, Layers, More -->
+    <string name="crop_original">Original</string>
+    <string name="rotate_180">Rotate 180°</string>
+
+    <string name="editor_load_permission_error">Permission denied for selected photo. Please select it again.</string>
+    <string name="editor_load_format_error">Could not decode this image format (%1$s). Please try another photo.</string>
+    <string name="editor_retry_pick">Choose Photo</string>
+
+    <!-- Text Tool -->
+    <string name="text_add">Add Text</string>
+    <string name="text_edit">Edit Text</string>
+    <string name="text_delete">Delete</string>
+    <string name="text_size_label">Size</string>
+    <string name="text_bold">Bold</string>
+    <string name="text_italic">Italic</string>
+    <string name="text_align_left">Left</string>
+    <string name="text_align_center">Center</string>
+    <string name="text_align_right">Right</string>
+    <string name="text_dialog_hint">Enter your text</string>
+    <string name="text_default_sample">Pixora Studio</string>
+    <string name="text_empty_hint">Tap Add Text to place typography on your photo, then drag to move it.</string>
+
+    <!-- Stickers Tool -->
+    <string name="sticker_size_label">Size</string>
+    <string name="sticker_rotate_label">Angle</string>
+    <string name="sticker_delete">Delete</string>
+    <string name="sticker_hint">Tap a sticker to add it, then drag on the photo to position.</string>
+    <string name="sticker_sparkle">Sparkle</string>
+    <string name="sticker_heart">Heart</string>
+    <string name="sticker_star">Star</string>
+    <string name="sticker_sun">Sun</string>
+    <string name="sticker_smile">Smile</string>
+    <string name="sticker_fire">Flame</string>
+    <string name="sticker_crown">Crown</string>
+    <string name="sticker_camera">Camera</string>
+    <string name="sticker_verified">Badge</string>
+    <string name="sticker_bolt">Flash</string>
+    <string name="sticker_leaf">Leaf</string>
+    <string name="sticker_diamond">Gem</string>
+
+    <!-- Background Tool -->
+    <string name="bg_solid_tab">Solid</string>
+    <string name="bg_gradient_tab">Gradient</string>
+    <string name="bg_image_btn">Replace BG</string>
+    <string name="bg_none">None</string>
+    <string name="bg_frame_padding">Frame Padding</string>
+    <string name="bg_honest_note">Applies solid, gradient, or image backdrops behind transparent PNGs or framed canvases.</string>
+
+    <!-- Layers Tool -->
+    <string name="layers_title">Layers</string>
+    <string name="layers_main_image">Main Photo Layer</string>
+    <string name="layers_background">Background Layer</string>
+    <string name="layers_text_prefix">Text: %1$s</string>
+    <string name="layers_sticker_prefix">Sticker: %1$s</string>
+    <string name="cd_layer_visibility">Toggle layer visibility</string>
+    <string name="cd_layer_up">Move layer up</string>
+    <string name="cd_layer_down">Move layer down</string>
+    <string name="cd_layer_delete">Delete layer</string>
+
+    <!-- More Tools Panel -->
+    <string name="more_tools_title">More Tools &amp; Workspace</string>
+    <string name="more_fit_screen">Fit Photo to Screen</string>
+    <string name="more_change_photo">Choose Another Photo</string>
+    <string name="more_reset_all">Reset All Edits</string>
+    <string name="more_status_ready">Ready</string>
+    <string name="more_status_planned">Planned (Phase 04–05)</string>
+    <string name="more_ai_bg_cutout">AI Background Cutout</string>
+    <string name="more_ai_upscale">AI 4K Upscale</string>
+    <string name="more_ai_retouch">AI Portrait Retouch</string>
 </resources>

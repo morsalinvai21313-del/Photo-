@@ -1,6 +1,7 @@
 package com.example.ui.editor
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -24,18 +25,28 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.R
 import com.example.data.HomeCatalog
+import com.example.data.StickerCatalog
 import com.example.databinding.ActivityEditorBinding
 import com.example.model.AdjustmentType
+import com.example.model.BackgroundGradientPreset
+import com.example.model.BackgroundMode
 import com.example.model.CropAspectRatio
 import com.example.model.EditorToolType
 import com.example.model.EffectType
+import com.example.model.FilterPreset
+import com.example.model.TextAlignOption
 import com.example.ui.editor.adapters.AdjustmentChipAdapter
+import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.CropRatioAdapter
 import com.example.ui.editor.adapters.EditorToolAdapter
 import com.example.ui.editor.adapters.FilterAdapter
+import com.example.ui.editor.adapters.LayerAdapter
+import com.example.ui.editor.adapters.StickerAdapter
+import com.example.ui.editor.adapters.SwatchOption
 import com.example.utils.InsetsHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -48,29 +59,36 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var adjustmentAdapter: AdjustmentChipAdapter
     private lateinit var cropRatioAdapter: CropRatioAdapter
     private lateinit var filterAdapter: FilterAdapter
+    private lateinit var textColorAdapter: ColorSwatchAdapter
+    private lateinit var stickerAdapter: StickerAdapter
+    private lateinit var bgSwatchAdapter: ColorSwatchAdapter
+    private lateinit var layerAdapter: LayerAdapter
 
     private var pendingInitialTool: EditorToolType? = null
     private var suppressSliderCallbacks = false
     private var lastLoadedCropToolState = false
 
-    private val pickMediaLauncher =
+    private val pickMainPhotoLauncher =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
             if (uri == null) {
                 Snackbar.make(binding.root, R.string.picker_cancelled, Snackbar.LENGTH_SHORT).show()
                 return@registerForActivityResult
             }
-            try {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) {
-                // Temporary read grant is automatic from Photo Picker
-            }
+            takeBestEffortPersistablePermission(uri)
             HomeCatalog.addPickedPhoto(uri.toString())
             val toolToOpen = pendingInitialTool
             pendingInitialTool = null
-            viewModel.loadImage(this, uri = uri, drawableRes = null, initialTool = toolToOpen)
+            viewModel.loadNewImage(this, uri = uri, drawableRes = null, initialTool = toolToOpen)
+        }
+
+    private val pickBackgroundImageLauncher =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+            if (uri == null) {
+                Snackbar.make(binding.root, R.string.picker_cancelled, Snackbar.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            takeBestEffortPersistablePermission(uri)
+            viewModel.setBackgroundImageUri(this, uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,34 +110,39 @@ class EditorActivity : AppCompatActivity() {
         setupRotateFlipPanel()
         setupFiltersPanel()
         setupEffectsPanel()
-        setupUpcomingPanel()
+        setupTextPanel()
+        setupStickersPanel()
+        setupBackgroundPanel()
+        setupLayersPanel()
+        setupMoreToolsPanel()
         setupBackHandling()
         observeUiState()
 
-        if (savedInstanceState == null) {
+        if (!viewModel.uiState.value.hasImage && !viewModel.uiState.value.isLoading) {
             handleLaunchIntent(intent)
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
     private fun handleLaunchIntent(intent: Intent) {
-        val uriString = intent.getStringExtra(EXTRA_IMAGE_URI)
+        val uriString = intent.dataString ?: intent.getStringExtra(EXTRA_IMAGE_URI)
         val uri = uriString?.let { Uri.parse(it) }
         val drawableRes = intent.getIntExtra(EXTRA_DRAWABLE_RES, 0).takeIf { it != 0 }
         val toolName = intent.getStringExtra(EXTRA_INITIAL_TOOL)
         val initialTool = toolName?.let { runCatching { EditorToolType.valueOf(it) }.getOrNull() }
 
-        if (uri == null && drawableRes == null) {
-            pendingInitialTool = initialTool
-            binding.emptyPhotoState.visibility = View.VISIBLE
-            binding.tvEmptyPhotoMessage.text = getString(R.string.editor_no_photo_title)
-        } else {
-            viewModel.loadImage(
-                context = this,
-                uri = uri,
-                drawableRes = drawableRes,
-                initialTool = initialTool
-            )
-        }
+        pendingInitialTool = initialTool
+        viewModel.initializeSession(
+            context = this,
+            uri = uri,
+            drawableRes = drawableRes,
+            initialTool = initialTool
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -151,7 +174,7 @@ class EditorActivity : AppCompatActivity() {
 
         binding.btnExport.setOnClickListener {
             if (!viewModel.uiState.value.hasImage) {
-                launchPhotoPicker()
+                Snackbar.make(binding.root, R.string.editor_no_photo_title, Snackbar.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             if (viewModel.uiState.value.activeTool != null) {
@@ -160,7 +183,7 @@ class EditorActivity : AppCompatActivity() {
             ExportBottomSheet(viewModel).show(supportFragmentManager, TAG_EXPORT_SHEET)
         }
 
-        binding.btnEditorPickPhoto.setOnClickListener { launchPhotoPicker() }
+        binding.btnEditorPickPhoto.setOnClickListener { launchMainPhotoPicker() }
     }
 
     private fun setupCanvas() {
@@ -177,6 +200,17 @@ class EditorActivity : AppCompatActivity() {
                 val cropRect = viewModel.uiState.value.workingSnapshot.transform.cropRect
                 binding.cropOverlay.setImageBounds(bounds, cropRect)
             }
+            binding.overlayCanvas.updateImageBounds(bounds)
+        }
+
+        binding.overlayCanvas.onLayerSelected = { layerId ->
+            viewModel.selectOverlayLayer(layerId)
+        }
+        binding.overlayCanvas.onLayerMoved = { layerId, normX, normY ->
+            viewModel.moveOverlayLayer(layerId, normX, normY)
+        }
+        binding.overlayCanvas.onLayerDragFinished = {
+            viewModel.finishOverlayDrag()
         }
 
         binding.cropOverlay.onCropChanged = { rect ->
@@ -185,13 +219,14 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun setupBottomTools() {
+        // IMPORTANT: Tool buttons NEVER launch the Gallery. They always open their own tool panel.
         toolAdapter = EditorToolAdapter(EditorToolType.entries) { tool ->
-            if (!viewModel.uiState.value.hasImage) {
+            if (!viewModel.uiState.value.hasImage && tool != EditorToolType.MORE) {
                 pendingInitialTool = tool
-                launchPhotoPicker()
-            } else {
-                viewModel.selectTool(tool)
+                Snackbar.make(binding.root, R.string.editor_no_photo_title, Snackbar.LENGTH_SHORT).show()
+                return@EditorToolAdapter
             }
+            viewModel.selectTool(tool)
         }
         binding.rvEditorTools.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -223,7 +258,14 @@ class EditorActivity : AppCompatActivity() {
         val p = binding.panelCrop
         cropRatioAdapter = CropRatioAdapter(CropAspectRatio.entries) { ratio ->
             viewModel.selectCropAspectRatio(ratio)
-            binding.cropOverlay.setAspectRatio(ratio.ratio)
+            val resolvedRatio = when {
+                ratio == CropAspectRatio.ORIGINAL -> {
+                    val bmp = viewModel.uiState.value.renderedBitmap
+                    if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else null
+                }
+                else -> ratio.ratio
+            }
+            binding.cropOverlay.setAspectRatio(resolvedRatio)
         }
         p.rvCropRatios.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -247,6 +289,7 @@ class EditorActivity : AppCompatActivity() {
         val p = binding.panelRotateFlip
         p.btnRotateLeft.setOnClickListener { viewModel.rotateBy(-90) }
         p.btnRotateRight.setOnClickListener { viewModel.rotateBy(90) }
+        p.btnRotate180.setOnClickListener { viewModel.rotateBy(180) }
         p.btnFlipHorizontal.setOnClickListener { viewModel.toggleFlipHorizontal() }
         p.btnFlipVertical.setOnClickListener { viewModel.toggleFlipVertical() }
         p.btnResetOrientation.setOnClickListener { viewModel.resetOrientation() }
@@ -292,10 +335,159 @@ class EditorActivity : AppCompatActivity() {
         p.btnEffectsApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
     }
 
-    private fun setupUpcomingPanel() {
-        binding.panelUpcoming.btnCloseUpcomingPanel.setOnClickListener {
+    private fun setupTextPanel() {
+        val p = binding.panelText
+        val colorOptions = StickerCatalog.getTextColors().map { SwatchOption.SolidColor(it) }
+        textColorAdapter = ColorSwatchAdapter(colorOptions) { opt ->
+            if (opt is SwatchOption.SolidColor) {
+                viewModel.updateSelectedTextColor(opt.colorInt)
+            }
+        }
+        p.rvTextColors.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        p.rvTextColors.adapter = textColorAdapter
+
+        p.btnAddText.setOnClickListener { showTextInputDialog(isEditing = false, initial = "") }
+        p.btnEditText.setOnClickListener {
+            val current = viewModel.uiState.value.selectedTextLayer()?.text.orEmpty()
+            if (current.isNotEmpty()) {
+                showTextInputDialog(isEditing = true, initial = current)
+            } else {
+                showTextInputDialog(isEditing = false, initial = "")
+            }
+        }
+        p.btnDeleteText.setOnClickListener { viewModel.deleteSelectedText() }
+        p.btnTextBold.setOnClickListener { viewModel.toggleSelectedTextBold() }
+        p.btnTextItalic.setOnClickListener { viewModel.toggleSelectedTextItalic() }
+        p.btnAlignLeft.setOnClickListener { viewModel.updateSelectedTextAlignment(TextAlignOption.LEFT) }
+        p.btnAlignCenter.setOnClickListener { viewModel.updateSelectedTextAlignment(TextAlignOption.CENTER) }
+        p.btnAlignRight.setOnClickListener { viewModel.updateSelectedTextAlignment(TextAlignOption.RIGHT) }
+
+        p.sliderTextSize.addOnChangeListener { _, value, fromUser ->
+            if (fromUser && !suppressSliderCallbacks) {
+                viewModel.updateSelectedTextSize(value)
+            }
+        }
+
+        p.btnTextCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
+        p.btnTextApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+    }
+
+    private fun setupStickersPanel() {
+        val p = binding.panelStickers
+        stickerAdapter = StickerAdapter(StickerCatalog.getStickers()) { asset ->
+            viewModel.addSticker(asset)
+        }
+        p.rvStickers.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        p.rvStickers.adapter = stickerAdapter
+
+        p.sliderStickerSize.addOnChangeListener { _, value, fromUser ->
+            if (fromUser && !suppressSliderCallbacks) {
+                viewModel.updateSelectedStickerScale(value)
+            }
+        }
+        p.sliderStickerRotate.addOnChangeListener { _, value, fromUser ->
+            if (fromUser && !suppressSliderCallbacks) {
+                viewModel.updateSelectedStickerRotation(value)
+            }
+        }
+        p.btnDeleteSticker.setOnClickListener { viewModel.deleteSelectedSticker() }
+        p.btnStickersCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
+        p.btnStickersApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+    }
+
+    private fun setupBackgroundPanel() {
+        val p = binding.panelBackground
+        val options = buildList {
+            StickerCatalog.getSolidBackgroundColors().forEach { add(SwatchOption.SolidColor(it)) }
+            BackgroundGradientPreset.entries.forEach { add(SwatchOption.GradientOption(it)) }
+        }
+        bgSwatchAdapter = ColorSwatchAdapter(options) { opt ->
+            when (opt) {
+                is SwatchOption.SolidColor -> viewModel.setBackgroundSolid(opt.colorInt)
+                is SwatchOption.GradientOption -> viewModel.setBackgroundGradient(opt.preset)
+            }
+        }
+        p.rvBackgroundSwatches.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        p.rvBackgroundSwatches.adapter = bgSwatchAdapter
+
+        p.btnBgNone.setOnClickListener { viewModel.setBackgroundNone() }
+        // ONLY this Replace Background button opens the image picker from the editor tools
+        p.btnBgReplaceImage.setOnClickListener {
+            pickBackgroundImageLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+        p.sliderBgPadding.addOnChangeListener { _, value, fromUser ->
+            if (fromUser && !suppressSliderCallbacks) {
+                viewModel.updateBackgroundPadding(value)
+            }
+        }
+        p.btnBgCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
+        p.btnBgApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+    }
+
+    private fun setupLayersPanel() {
+        val p = binding.panelLayers
+        layerAdapter = LayerAdapter(
+            onSelect = { viewModel.selectLayerFromPanel(it) },
+            onToggleVisibility = { viewModel.toggleLayerVisibility(it) },
+            onMoveUp = { viewModel.moveLayerOrder(it.id, moveUpInList = true) },
+            onMoveDown = { viewModel.moveLayerOrder(it.id, moveUpInList = false) },
+            onDelete = { viewModel.deleteLayer(it) }
+        )
+        p.rvLayers.layoutManager = LinearLayoutManager(this)
+        p.rvLayers.adapter = layerAdapter
+
+        p.btnLayersCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
+        p.btnLayersApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+    }
+
+    private fun setupMoreToolsPanel() {
+        val p = binding.panelMoreTools
+        p.btnMoreFitScreen.setOnClickListener {
+            binding.editorCanvas.fitToScreen()
             viewModel.closeActiveToolPanel(commit = false)
         }
+        p.btnMoreChangePhoto.setOnClickListener {
+            viewModel.closeActiveToolPanel(commit = false)
+            launchMainPhotoPicker()
+        }
+        p.btnMoreResetAll.setOnClickListener {
+            viewModel.resetAllEdits()
+        }
+        p.btnMoreClose.setOnClickListener {
+            viewModel.closeActiveToolPanel(commit = false)
+        }
+    }
+
+    private fun showTextInputDialog(isEditing: Boolean, initial: String) {
+        val editText = TextInputEditText(this).apply {
+            setHint(R.string.text_dialog_hint)
+            setText(if (initial.isNotEmpty()) initial else getString(R.string.text_default_sample))
+            setTextColor(ContextCompat.getColor(this@EditorActivity, R.color.text_primary))
+            setSelection(text?.length ?: 0)
+        }
+        val pad = resources.getDimensionPixelSize(R.dimen.space_base)
+        val container = android.widget.FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(editText)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (isEditing) R.string.text_edit else R.string.text_add)
+            .setView(container)
+            .setPositiveButton(R.string.action_apply) { _, _ ->
+                val value = editText.text?.toString().orEmpty()
+                if (isEditing) {
+                    viewModel.updateSelectedTextContent(value)
+                } else {
+                    viewModel.addTextLayer(value)
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 
     private fun observeUiState() {
@@ -313,21 +505,25 @@ class EditorActivity : AppCompatActivity() {
 
         if (state.loadError != null && !state.hasImage) {
             binding.emptyPhotoState.visibility = View.VISIBLE
-            binding.tvEmptyPhotoMessage.text = getString(R.string.editor_load_failed)
+            binding.tvEmptyPhotoMessage.text = if (state.isPermissionError) {
+                getString(R.string.editor_load_permission_error)
+            } else {
+                getString(R.string.editor_load_format_error, state.loadError)
+            }
         } else if (!state.hasImage && !state.isLoading) {
             binding.emptyPhotoState.visibility = View.VISIBLE
+            binding.tvEmptyPhotoMessage.text = getString(R.string.editor_no_photo_title)
         } else {
             binding.emptyPhotoState.visibility = View.GONE
         }
 
-        // Toolbar button states
+        // Toolbar controls
         updateToolbarIconState(binding.btnUndo, state.canUndo)
         updateToolbarIconState(binding.btnRedo, state.canRedo)
         updateToolbarIconState(binding.btnBeforeAfter, state.hasImage)
         binding.btnExport.isEnabled = state.hasImage
         binding.btnExport.alpha = if (state.hasImage) 1f else 0.5f
 
-        // Canvas bitmap & Before/After badge
         val displayBitmap = if (state.isComparingBefore) {
             state.originalPreviewBitmap
         } else {
@@ -339,7 +535,7 @@ class EditorActivity : AppCompatActivity() {
         val isCropMode = state.activeTool == EditorToolType.CROP && !state.isComparingBefore
         binding.editorCanvas.gesturesEnabled = !isCropMode
 
-        if (displayBitmap != null) {
+        if (displayBitmap != null && !displayBitmap.isRecycled) {
             val enteringCrop = isCropMode && !lastLoadedCropToolState
             binding.editorCanvas.setBitmap(
                 newBitmap = displayBitmap,
@@ -349,9 +545,28 @@ class EditorActivity : AppCompatActivity() {
             )
         }
 
-        if (isCropMode) {
+        val bounds = binding.editorCanvas.getImageDisplayRect()
+
+        // Interactive Text & Sticker Overlay Canvas
+        val hasOverlays = state.workingSnapshot.textLayers.isNotEmpty() ||
+            state.workingSnapshot.stickerLayers.isNotEmpty()
+        if (state.hasImage && hasOverlays && !isCropMode && !state.isComparingBefore) {
+            binding.overlayCanvas.visibility = View.VISIBLE
+            val showSelection = state.activeTool == EditorToolType.TEXT ||
+                state.activeTool == EditorToolType.STICKERS ||
+                state.activeTool == EditorToolType.LAYERS
+            binding.overlayCanvas.setState(
+                bounds = bounds,
+                newSnapshot = state.workingSnapshot,
+                selectedId = state.selectedOverlayLayerId,
+                showSelection = showSelection
+            )
+        } else {
+            binding.overlayCanvas.visibility = View.GONE
+        }
+
+        if (isCropMode && state.hasImage) {
             binding.cropOverlay.visibility = View.VISIBLE
-            val bounds = binding.editorCanvas.getImageDisplayRect()
             if (bounds.width() > 0f) {
                 binding.cropOverlay.setImageBounds(bounds, state.workingSnapshot.transform.cropRect)
             }
@@ -360,13 +575,9 @@ class EditorActivity : AppCompatActivity() {
         }
         lastLoadedCropToolState = isCropMode
 
-        // Bottom tool selection
         toolAdapter.setActiveTool(state.activeTool)
-
-        // Panels visibility
         renderActivePanel(state)
 
-        // Export feedback
         when (val exportStatus = state.exportStatus) {
             is ExportStatus.Success -> {
                 val res = exportStatus.result
@@ -395,16 +606,16 @@ class EditorActivity : AppCompatActivity() {
 
         binding.panelAdjust.root.visibility = if (active == EditorToolType.ADJUST) View.VISIBLE else View.GONE
         binding.panelCrop.root.visibility = if (active == EditorToolType.CROP) View.VISIBLE else View.GONE
-        binding.panelRotateFlip.root.visibility = if (active == EditorToolType.ROTATE || active == EditorToolType.FLIP) View.VISIBLE else View.GONE
+        binding.panelRotateFlip.root.visibility =
+            if (active == EditorToolType.ROTATE || active == EditorToolType.FLIP) View.VISIBLE else View.GONE
         binding.panelFilters.root.visibility = if (active == EditorToolType.FILTERS) View.VISIBLE else View.GONE
-        binding.panelEffects.root.visibility = if (active == EditorToolType.EFFECTS || active == EditorToolType.BLUR) View.VISIBLE else View.GONE
-
-        val isUpcoming = active == EditorToolType.TEXT ||
-            active == EditorToolType.STICKERS ||
-            active == EditorToolType.BACKGROUND ||
-            active == EditorToolType.LAYERS ||
-            active == EditorToolType.MORE
-        binding.panelUpcoming.root.visibility = if (isUpcoming) View.VISIBLE else View.GONE
+        binding.panelEffects.root.visibility =
+            if (active == EditorToolType.EFFECTS || active == EditorToolType.BLUR) View.VISIBLE else View.GONE
+        binding.panelText.root.visibility = if (active == EditorToolType.TEXT) View.VISIBLE else View.GONE
+        binding.panelStickers.root.visibility = if (active == EditorToolType.STICKERS) View.VISIBLE else View.GONE
+        binding.panelBackground.root.visibility = if (active == EditorToolType.BACKGROUND) View.VISIBLE else View.GONE
+        binding.panelLayers.root.visibility = if (active == EditorToolType.LAYERS) View.VISIBLE else View.GONE
+        binding.panelMoreTools.root.visibility = if (active == EditorToolType.MORE) View.VISIBLE else View.GONE
 
         suppressSliderCallbacks = true
         try {
@@ -450,10 +661,8 @@ class EditorActivity : AppCompatActivity() {
                     binding.panelFilters.tvSelectedFilterName.setText(filter.preset.labelRes)
                     binding.panelFilters.tvFilterIntensityValue.text =
                         getString(R.string.percent_format, filter.intensity.roundToInt())
-                    binding.panelFilters.sliderFilterIntensity.isEnabled =
-                        filter.preset != com.example.model.FilterPreset.ORIGINAL
-                    binding.panelFilters.sliderFilterIntensity.value =
-                        filter.intensity.coerceIn(0f, 100f)
+                    binding.panelFilters.sliderFilterIntensity.isEnabled = filter.preset != FilterPreset.ORIGINAL
+                    binding.panelFilters.sliderFilterIntensity.value = filter.intensity.coerceIn(0f, 100f)
                 }
 
                 EditorToolType.EFFECTS, EditorToolType.BLUR -> {
@@ -466,33 +675,98 @@ class EditorActivity : AppCompatActivity() {
                     updateEffectChips(eff)
                 }
 
-                else -> if (isUpcoming && active != null) {
-                    val label = getString(active.labelRes)
-                    binding.panelUpcoming.tvUpcomingTitle.text = label
-                    binding.panelUpcoming.tvUpcomingDescription.text =
-                        getString(R.string.upcoming_module_desc, label)
+                EditorToolType.TEXT -> {
+                    val selectedText = state.selectedTextLayer()
+                    val hasText = selectedText != null
+                    val p = binding.panelText
+                    p.btnEditText.isEnabled = hasText
+                    p.btnEditText.alpha = if (hasText) 1f else 0.45f
+                    p.btnDeleteText.isEnabled = hasText
+                    p.btnDeleteText.alpha = if (hasText) 1f else 0.45f
+                    p.sliderTextSize.isEnabled = hasText
+                    if (selectedText != null) {
+                        p.sliderTextSize.value = selectedText.fontSizeSp.coerceIn(14f, 72f)
+                        p.tvTextSizeValue.text = "${selectedText.fontSizeSp.roundToInt()}sp"
+                        styleTogglePill(p.btnTextBold, selectedText.isBold)
+                        styleTogglePill(p.btnTextItalic, selectedText.isItalic)
+                        styleTogglePill(p.btnAlignLeft, selectedText.alignment == TextAlignOption.LEFT)
+                        styleTogglePill(p.btnAlignCenter, selectedText.alignment == TextAlignOption.CENTER)
+                        styleTogglePill(p.btnAlignRight, selectedText.alignment == TextAlignOption.RIGHT)
+                        textColorAdapter.setSelected(SwatchOption.SolidColor(selectedText.colorInt))
+                    } else {
+                        p.tvTextSizeValue.text = "28sp"
+                        styleTogglePill(p.btnTextBold, false)
+                        styleTogglePill(p.btnTextItalic, false)
+                        styleTogglePill(p.btnAlignLeft, false)
+                        styleTogglePill(p.btnAlignCenter, true)
+                        styleTogglePill(p.btnAlignRight, false)
+                        textColorAdapter.setSelected(null)
+                    }
                 }
+
+                EditorToolType.STICKERS -> {
+                    val selSticker = state.selectedStickerLayer()
+                    val p = binding.panelStickers
+                    val hasSticker = selSticker != null
+                    p.btnDeleteSticker.isEnabled = hasSticker
+                    p.btnDeleteSticker.alpha = if (hasSticker) 1f else 0.45f
+                    p.stickerTransformControls.visibility = if (hasSticker) View.VISIBLE else View.GONE
+                    if (selSticker != null) {
+                        val sizePct = (selSticker.scale * 100f).roundToInt().coerceIn(8, 60)
+                        val rotDeg = selSticker.rotationDegrees.roundToInt().coerceIn(-180, 180)
+                        p.sliderStickerSize.value = sizePct.toFloat()
+                        p.tvStickerSizeValue.text = getString(R.string.percent_format, sizePct)
+                        p.sliderStickerRotate.value = rotDeg.toFloat()
+                        p.tvStickerRotateValue.text = getString(R.string.crop_degrees_format, rotDeg)
+                    }
+                }
+
+                EditorToolType.BACKGROUND -> {
+                    val bg = state.workingSnapshot.background
+                    val p = binding.panelBackground
+                    p.sliderBgPadding.value = bg.paddingPercent.coerceIn(0f, 25f)
+                    p.tvBgPaddingValue.text = getString(R.string.percent_format, bg.paddingPercent.roundToInt())
+                    styleTogglePill(p.btnBgNone, bg.mode == BackgroundMode.NONE)
+                    val swatchSel = when (bg.mode) {
+                        BackgroundMode.SOLID -> SwatchOption.SolidColor(bg.solidColor)
+                        BackgroundMode.GRADIENT -> SwatchOption.GradientOption(bg.gradientPreset)
+                        else -> null
+                    }
+                    bgSwatchAdapter.setSelected(swatchSel)
+                }
+
+                EditorToolType.LAYERS -> {
+                    val layers = state.workingSnapshot.buildOrderedLayers(
+                        width = state.originalWidth,
+                        height = state.originalHeight
+                    )
+                    binding.panelLayers.tvLayerCount.text = "${layers.size}"
+                    layerAdapter.submitLayers(layers, state.selectedOverlayLayerId)
+                }
+
+                else -> Unit
             }
         } finally {
             suppressSliderCallbacks = false
         }
     }
 
-    private fun updateEffectChips(selected: EffectType) {
-        fun styleChip(view: TextView, active: Boolean) {
-            view.setBackgroundResource(if (active) R.drawable.bg_pill_coral else R.drawable.bg_pill_dark)
-            view.setTextColor(
-                ContextCompat.getColor(
-                    this,
-                    if (active) R.color.text_primary else R.color.text_secondary
-                )
+    private fun styleTogglePill(view: TextView, active: Boolean) {
+        view.setBackgroundResource(if (active) R.drawable.bg_pill_coral else R.drawable.bg_pill_dark)
+        view.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (active) R.color.text_primary else R.color.text_secondary
             )
-        }
+        )
+    }
+
+    private fun updateEffectChips(selected: EffectType) {
         val p = binding.panelEffects
-        styleChip(p.chipEffectBlur, selected == EffectType.BLUR)
-        styleChip(p.chipEffectVignette, selected == EffectType.VIGNETTE)
-        styleChip(p.chipEffectGrain, selected == EffectType.GRAIN)
-        styleChip(p.chipEffectSoftGlow, selected == EffectType.SOFT_GLOW)
+        styleTogglePill(p.chipEffectBlur, selected == EffectType.BLUR)
+        styleTogglePill(p.chipEffectVignette, selected == EffectType.VIGNETTE)
+        styleTogglePill(p.chipEffectGrain, selected == EffectType.GRAIN)
+        styleTogglePill(p.chipEffectSoftGlow, selected == EffectType.SOFT_GLOW)
     }
 
     private fun updateToolbarIconState(button: ImageButton, enabled: Boolean) {
@@ -500,10 +774,21 @@ class EditorActivity : AppCompatActivity() {
         button.alpha = if (enabled) 1f else 0.35f
     }
 
-    private fun launchPhotoPicker() {
-        pickMediaLauncher.launch(
+    private fun launchMainPhotoPicker() {
+        pickMainPhotoLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
+    }
+
+    private fun takeBestEffortPersistablePermission(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+            // Photo Picker grants temporary read access automatically.
+        }
     }
 
     private fun setupBackHandling() {
@@ -543,6 +828,10 @@ class EditorActivity : AppCompatActivity() {
             uri: Uri,
             initialTool: EditorToolType? = null
         ): Intent = Intent(context, EditorActivity::class.java).apply {
+            // CRITICAL: Transfer temporary Photo Picker URI read grant to EditorActivity
+            data = uri
+            clipData = ClipData.newRawUri("selected_image", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(EXTRA_IMAGE_URI, uri.toString())
             initialTool?.let { putExtra(EXTRA_INITIAL_TOOL, it.name) }
         }
@@ -577,6 +866,7 @@ class EditorActivity : AppCompatActivity() {
                 "text" -> EditorToolType.TEXT
                 "stickers" -> EditorToolType.STICKERS
                 "remove_bg", "remove bg", "replace", "ai_bg_remover", "ai_bg_gen" -> EditorToolType.BACKGROUND
+                "layers" -> EditorToolType.LAYERS
                 else -> EditorToolType.MORE
             }
         }

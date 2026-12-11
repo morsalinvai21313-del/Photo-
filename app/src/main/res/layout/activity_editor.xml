@@ -126,6 +126,12 @@
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_editor_canvas" />
 
+        <com.example.ui.widgets.OverlayCanvasView
+            android:id="@+id/overlayCanvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
         <com.example.ui.widgets.CropOverlayView
             android:id="@+id/cropOverlay"
             android:layout_width="match_parent"
@@ -158,7 +164,7 @@
             android:indeterminateTint="@color/accent_coral"
             android:visibility="gone" />
 
-        <!-- Empty Photo State -->
+        <!-- Empty / Retry Photo State -->
         <LinearLayout
             android:id="@+id/emptyPhotoState"
             android:layout_width="match_parent"
@@ -240,8 +246,28 @@
             android:visibility="gone" />
 
         <include
-            android:id="@+id/panelUpcoming"
-            layout="@layout/panel_upcoming"
+            android:id="@+id/panelText"
+            layout="@layout/panel_text"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/panelStickers"
+            layout="@layout/panel_stickers"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/panelBackground"
+            layout="@layout/panel_background"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/panelLayers"
+            layout="@layout/panel_layers"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/panelMoreTools"
+            layout="@layout/panel_more_tools"
             android:visibility="gone" />
 
     </FrameLayout>

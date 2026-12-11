@@ -53,6 +53,7 @@ class EditorCanvasView @JvmOverloads constructor(
                 clampPan()
                 invalidate()
                 notifyZoom()
+                onImageBoundsUpdated?.invoke(getImageDisplayRect())
                 return true
             }
         }
@@ -72,6 +73,7 @@ class EditorCanvasView @JvmOverloads constructor(
                 panY -= distanceY
                 clampPan()
                 invalidate()
+                onImageBoundsUpdated?.invoke(getImageDisplayRect())
                 return true
             }
 
@@ -92,6 +94,7 @@ class EditorCanvasView @JvmOverloads constructor(
                 clampPan()
                 invalidate()
                 notifyZoom()
+                onImageBoundsUpdated?.invoke(getImageDisplayRect())
                 return true
             }
         }
@@ -141,6 +144,7 @@ class EditorCanvasView @JvmOverloads constructor(
             clampPan()
             invalidate()
             notifyZoom()
+            onImageBoundsUpdated?.invoke(getImageDisplayRect())
         }
     }
 

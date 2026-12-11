@@ -31,6 +31,7 @@ object ImageExportManager {
         context: Context,
         sourceUri: Uri?,
         @DrawableRes sourceDrawableRes: Int?,
+        cachedSourceFilePath: String?,
         snapshot: EditorSnapshot,
         format: ExportFormat,
         quality: Int,
@@ -40,7 +41,8 @@ object ImageExportManager {
             val fullSource = ImageLoaderHelper.loadFullResolution(
                 context = context,
                 uri = sourceUri,
-                drawableRes = sourceDrawableRes
+                drawableRes = sourceDrawableRes,
+                cachedFilePath = cachedSourceFilePath
             ).getOrThrow()
 
             var rendered: Bitmap? = null
@@ -48,7 +50,9 @@ object ImageExportManager {
                 rendered = ImageRenderPipeline.render(
                     source = fullSource,
                     snapshot = snapshot,
-                    includeCrop = true
+                    includeCrop = true,
+                    context = context,
+                    includeOverlays = true
                 )
 
                 val safeBaseName = sanitizeFileName(rawFileName).ifBlank { defaultFileName() }

@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.graphics.Color
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.example.R
@@ -21,9 +22,7 @@ enum class CropAspectRatio(
     val ratio: Float?
 ) {
     FREE(R.string.crop_free, null),
-    SQUARE(R.string.crop_square, 1f),
-    PORTRAIT(R.string.crop_portrait, 4f / 5f),
-    LANDSCAPE(R.string.crop_landscape, 16f / 9f),
+    ORIGINAL(R.string.crop_original, -1f), // Resolved dynamically from active image aspect ratio
     RATIO_1_1(R.string.crop_1_1, 1f),
     RATIO_4_5(R.string.crop_4_5, 4f / 5f),
     RATIO_3_4(R.string.crop_3_4, 3f / 4f),
@@ -55,9 +54,9 @@ enum class AdjustmentType(
     BRIGHTNESS(R.string.adj_brightness, -100f, 100f),
     CONTRAST(R.string.adj_contrast, -100f, 100f),
     SATURATION(R.string.adj_saturation, -100f, 100f),
+    EXPOSURE(R.string.adj_exposure, -100f, 100f),
     TEMPERATURE(R.string.adj_temperature, -100f, 100f),
     TINT(R.string.adj_tint, -100f, 100f),
-    EXPOSURE(R.string.adj_exposure, -100f, 100f),
     HIGHLIGHTS(R.string.adj_highlights, -100f, 100f),
     SHADOWS(R.string.adj_shadows, -100f, 100f),
     SHARPNESS(R.string.adj_sharpness, 0f, 100f),
@@ -120,14 +119,14 @@ data class AdjustmentState(
 
 enum class FilterPreset(@StringRes val labelRes: Int) {
     ORIGINAL(R.string.filter_original),
+    NATURAL(R.string.filter_natural),
     WARM(R.string.filter_warm),
     COOL(R.string.filter_cool),
     VINTAGE(R.string.filter_vintage),
     CINEMATIC(R.string.filter_cinematic),
     BW(R.string.filter_bw),
     SOFT(R.string.filter_soft),
-    PORTRAIT(R.string.filter_portrait),
-    NATURAL(R.string.filter_natural)
+    PORTRAIT(R.string.filter_portrait)
 }
 
 data class FilterState(
@@ -170,17 +169,155 @@ data class EffectsState(
     fun isDefault(): Boolean = blur == 0f && vignette == 0f && grain == 0f && softGlow == 0f
 }
 
+enum class TextAlignOption {
+    LEFT, CENTER, RIGHT
+}
+
+data class TextOverlayLayer(
+    val id: String,
+    val text: String,
+    val colorInt: Int = Color.WHITE,
+    val fontSizeSp: Float = 28f,
+    val isBold: Boolean = true,
+    val isItalic: Boolean = false,
+    val alignment: TextAlignOption = TextAlignOption.CENTER,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val isVisible: Boolean = true
+)
+
+data class StickerOverlayLayer(
+    val id: String,
+    @DrawableRes val drawableRes: Int,
+    @StringRes val labelRes: Int,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val scale: Float = 0.22f,
+    val rotationDegrees: Float = 0f,
+    val isVisible: Boolean = true
+)
+
+enum class BackgroundMode {
+    NONE, SOLID, GRADIENT, IMAGE
+}
+
+enum class BackgroundGradientPreset(
+    val startColor: Int,
+    val endColor: Int,
+    val label: String
+) {
+    CORAL_SUNSET(0xFFFF5E4D.toInt(), 0xFFEC3874.toInt(), "Coral"),
+    MIDNIGHT_VIOLET(0xFF1F1638.toInt(), 0xFF8B5CF6.toInt(), "Violet"),
+    OCEAN_TEAL(0xFF0F2027.toInt(), 0xFF2C778D.toInt(), "Ocean"),
+    GOLDEN_HOUR(0xFF3E2723.toInt(), 0xFFFF9800.toInt(), "Golden"),
+    OBSIDIAN_MIST(0xFF0A0A0C.toInt(), 0xFF2D2D36.toInt(), "Charcoal")
+}
+
+data class BackgroundState(
+    val mode: BackgroundMode = BackgroundMode.NONE,
+    val solidColor: Int = Color.BLACK,
+    val gradientPreset: BackgroundGradientPreset = BackgroundGradientPreset.CORAL_SUNSET,
+    val imageUriString: String? = null,
+    val cachedImagePath: String? = null,
+    val paddingPercent: Float = 0f,
+    val isVisible: Boolean = true
+) {
+    fun isDefault(): Boolean = mode == BackgroundMode.NONE && paddingPercent <= 0.1f
+}
+
+sealed interface EditorLayerItem {
+    val id: String
+    val isVisible: Boolean
+
+    data class ImageLayer(
+        override val id: String = LAYER_MAIN_IMAGE_ID,
+        val width: Int,
+        val height: Int,
+        override val isVisible: Boolean
+    ) : EditorLayerItem
+
+    data class BackgroundLayer(
+        override val id: String = LAYER_BACKGROUND_ID,
+        val mode: BackgroundMode,
+        override val isVisible: Boolean
+    ) : EditorLayerItem
+
+    data class TextLayer(
+        val layer: TextOverlayLayer
+    ) : EditorLayerItem {
+        override val id: String get() = layer.id
+        override val isVisible: Boolean get() = layer.isVisible
+    }
+
+    data class StickerLayer(
+        val layer: StickerOverlayLayer
+    ) : EditorLayerItem {
+        override val id: String get() = layer.id
+        override val isVisible: Boolean get() = layer.isVisible
+    }
+
+    companion object {
+        const val LAYER_MAIN_IMAGE_ID = "layer_main_image"
+        const val LAYER_BACKGROUND_ID = "layer_background"
+    }
+}
+
 data class EditorSnapshot(
     val transform: TransformState = TransformState(),
     val adjustments: AdjustmentState = AdjustmentState(),
     val filter: FilterState = FilterState(),
-    val effects: EffectsState = EffectsState()
+    val effects: EffectsState = EffectsState(),
+    val background: BackgroundState = BackgroundState(),
+    val imageLayerVisible: Boolean = true,
+    val textLayers: List<TextOverlayLayer> = emptyList(),
+    val stickerLayers: List<StickerOverlayLayer> = emptyList(),
+    val overlayOrder: List<String> = emptyList()
 ) {
     fun hasChanges(): Boolean =
         !transform.isDefault() ||
             !adjustments.isDefault() ||
             !filter.isDefault() ||
-            !effects.isDefault()
+            !effects.isDefault() ||
+            !background.isDefault() ||
+            !imageLayerVisible ||
+            textLayers.isNotEmpty() ||
+            stickerLayers.isNotEmpty()
+
+    fun findTextLayer(id: String?): TextOverlayLayer? = textLayers.firstOrNull { it.id == id }
+
+    fun findStickerLayer(id: String?): StickerOverlayLayer? = stickerLayers.firstOrNull { it.id == id }
+
+    fun buildOrderedLayers(width: Int, height: Int): List<EditorLayerItem> {
+        val result = mutableListOf<EditorLayerItem>()
+        // Top-most overlays first (reverse of bottom-to-top overlayOrder)
+        val textMap = textLayers.associateBy { it.id }
+        val stickerMap = stickerLayers.associateBy { it.id }
+        val orderedIds = if (overlayOrder.isNotEmpty()) {
+            overlayOrder.asReversed()
+        } else {
+            (stickerLayers.map { it.id } + textLayers.map { it.id }).asReversed()
+        }
+        orderedIds.forEach { layerId ->
+            textMap[layerId]?.let { result.add(EditorLayerItem.TextLayer(it)) }
+            stickerMap[layerId]?.let { result.add(EditorLayerItem.StickerLayer(it)) }
+        }
+        result.add(
+            EditorLayerItem.ImageLayer(
+                width = width,
+                height = height,
+                isVisible = imageLayerVisible
+            )
+        )
+        if (background.mode != BackgroundMode.NONE) {
+            result.add(
+                EditorLayerItem.BackgroundLayer(
+                    mode = background.mode,
+                    isVisible = background.isVisible
+                )
+            )
+        }
+        return result
+    }
 }
 
 enum class EditorToolType(

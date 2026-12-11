@@ -3,19 +3,28 @@ package com.example.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+class ImagePermissionException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class ImageDecodeException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 data class LoadedImageData(
     val previewBitmap: Bitmap,
     val originalWidth: Int,
-    val originalHeight: Int
+    val originalHeight: Int,
+    val hasAlpha: Boolean,
+    val cachedSourceFilePath: String?
 )
 
 object ImageLoaderHelper {
@@ -25,14 +34,17 @@ object ImageLoaderHelper {
     suspend fun loadPreview(
         context: Context,
         uri: Uri?,
-        @DrawableRes drawableRes: Int?
+        @DrawableRes drawableRes: Int?,
+        cachedFilePath: String? = null
     ): Result<LoadedImageData> = withContext(Dispatchers.IO) {
         runCatching {
             when {
-                uri != null -> loadFromUri(context, uri, PREVIEW_MAX_DIM)
+                uri != null -> loadFromUriWithCache(context, uri, cachedFilePath, PREVIEW_MAX_DIM)
+                cachedFilePath != null && File(cachedFilePath).exists() ->
+                    loadFromFile(File(cachedFilePath), PREVIEW_MAX_DIM)
                 drawableRes != null && drawableRes != 0 ->
                     loadFromDrawable(context, drawableRes, PREVIEW_MAX_DIM)
-                else -> throw IllegalArgumentException("No image source specified")
+                else -> throw ImageDecodeException("No image source specified")
             }
         }
     }
@@ -40,90 +52,324 @@ object ImageLoaderHelper {
     suspend fun loadFullResolution(
         context: Context,
         uri: Uri?,
-        @DrawableRes drawableRes: Int?
+        @DrawableRes drawableRes: Int?,
+        cachedFilePath: String? = null
     ): Result<Bitmap> = withContext(Dispatchers.IO) {
         runCatching {
             when {
-                uri != null -> loadFromUri(context, uri, maxDimension = null).previewBitmap
+                uri != null -> loadFromUriWithCache(context, uri, cachedFilePath, maxDimension = null).previewBitmap
+                cachedFilePath != null && File(cachedFilePath).exists() ->
+                    loadFromFile(File(cachedFilePath), maxDimension = null).previewBitmap
                 drawableRes != null && drawableRes != 0 ->
                     loadFromDrawable(context, drawableRes, maxDimension = null).previewBitmap
-                else -> throw IllegalArgumentException("No image source specified")
+                else -> throw ImageDecodeException("No image source specified")
             }
         }
     }
 
-    private fun loadFromUri(
+    suspend fun cacheBackgroundUri(
+        context: Context,
+        uri: Uri
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cached = copyUriToCacheFile(context, uri, prefix = "bg")
+                ?: throw ImagePermissionException("Unable to read background image URI")
+            // Validate decodability before accepting
+            loadFromFile(cached, maxDimension = 1024).previewBitmap.recycle()
+            cached.absolutePath
+        }
+    }
+
+    fun decodeCachedBackgroundSync(path: String?, targetWidth: Int, targetHeight: Int): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        val maxDim = max(targetWidth, targetHeight).coerceIn(256, 4096)
+        return runCatching { loadFromFile(file, maxDim).previewBitmap }.getOrNull()
+    }
+
+    private fun loadFromUriWithCache(
         context: Context,
         uri: Uri,
+        existingCachePath: String?,
         maxDimension: Int?
     ): LoadedImageData {
-        val resolver = context.contentResolver
+        // Persist a private read-only cache copy on preview load so temporary Photo Picker grants
+        // cannot break later full-resolution exports or activity recreations.
+        val cachedFile = existingCachePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            ?: copyUriToCacheFile(context, uri, prefix = "doc")
 
+        // Prefer ImageDecoder on Android 9+ (API 28+) for reliable JPEG/PNG/WEBP/HEIC + EXIF + alpha
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val decodedByApi28 = runCatching {
+                decodeWithImageDecoderUri(context, uri, maxDimension, cachedFile?.absolutePath)
+            }.getOrNull()
+            if (decodedByApi28 != null) return decodedByApi28
+        }
+
+        // Fallback 1: Decode directly from cached local file (immune to non-seekable content:// streams)
+        if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L) {
+            val fromCache = runCatching {
+                loadFromFile(cachedFile, maxDimension)
+            }.getOrNull()
+            if (fromCache != null) return fromCache
+        }
+
+        // Fallback 2: ParcelFileDescriptor + BitmapFactory
+        val fromPfd = runCatching {
+            decodeWithParcelFileDescriptor(context, uri, maxDimension, cachedFile?.absolutePath)
+        }.getOrNull()
+        if (fromPfd != null) return fromPfd
+
+        // Fallback 3: InputStream + BitmapFactory
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "unknown"
+        return try {
+            decodeWithInputStream(context, uri, maxDimension, cachedFile?.absolutePath)
+        } catch (sec: SecurityException) {
+            throw ImagePermissionException("URI read permission denied", sec)
+        } catch (oom: OutOfMemoryError) {
+            throw ImageDecodeException("Image exceeds available memory", oom)
+        } catch (e: Exception) {
+            throw ImageDecodeException("Unsupported or unreadable image ($mime): ${e.message}", e)
+        }
+    }
+
+    private fun copyUriToCacheFile(context: Context, uri: Uri, prefix: String): File? {
+        return try {
+            val dir = File(context.cacheDir, "pixora_sources").apply { if (!exists()) mkdirs() }
+            val safeName = "${prefix}_${uri.toString().hashCode().toUInt()}.img"
+            val outFile = File(dir, safeName)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 16 * 1024)
+                }
+            } ?: return null
+            if (outFile.length() > 0L) outFile else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodeWithImageDecoderUri(
+        context: Context,
+        uri: Uri,
+        maxDimension: Int?,
+        cachedPath: String?
+    ): LoadedImageData {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            throw IllegalStateException("ImageDecoder requires API 28")
+        }
+        val source = try {
+            ImageDecoder.createSource(context.contentResolver, uri)
+        } catch (e: Exception) {
+            val file = cachedPath?.let(::File)?.takeIf { it.exists() } ?: throw e
+            ImageDecoder.createSource(file)
+        }
+        return decodeImageDecoderSource(source, maxDimension, cachedPath)
+    }
+
+    private fun loadFromFile(file: File, maxDimension: Int?): LoadedImageData {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val api28 = runCatching {
+                val source = ImageDecoder.createSource(file)
+                decodeImageDecoderSource(source, maxDimension, file.absolutePath)
+            }.getOrNull()
+            if (api28 != null) return api28
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw ImageDecodeException("Invalid image dimensions in file")
+        }
+
+        val exifOrientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        var sample = if (maxDimension != null) {
+            computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        } else {
+            1
+        }
+        var decoded: Bitmap? = null
+        repeat(3) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+                if (decoded != null) return@repeat
+            } catch (_: OutOfMemoryError) {
+                sample *= 2
+            }
+        }
+        val raw = decoded ?: throw ImageDecodeException("Failed to decode image file")
+        val oriented = ensureSoftwareArgb8888(applyExifOrientation(raw, exifOrientation))
+        val (origW, origH) = computeOrientedDimensions(bounds.outWidth, bounds.outHeight, exifOrientation)
+        val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(oriented, maxDimension) else oriented
+        return LoadedImageData(
+            previewBitmap = finalBitmap,
+            originalWidth = origW,
+            originalHeight = origH,
+            hasAlpha = finalBitmap.hasAlpha(),
+            cachedSourceFilePath = file.absolutePath
+        )
+    }
+
+    private fun decodeImageDecoderSource(
+        source: ImageDecoder.Source,
+        maxDimension: Int?,
+        cachedPath: String?
+    ): LoadedImageData {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            throw IllegalStateException("Requires API 28")
+        }
+        var originalW = 0
+        var originalH = 0
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            originalW = info.size.width
+            originalH = info.size.height
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = true
+            if (maxDimension != null && max(originalW, originalH) > maxDimension) {
+                val ratio = maxDimension.toFloat() / max(originalW, originalH).toFloat()
+                val targetW = (originalW * ratio).roundToInt().coerceAtLeast(1)
+                val targetH = (originalH * ratio).roundToInt().coerceAtLeast(1)
+                decoder.setTargetSize(targetW, targetH)
+            }
+        }
+        val softwareBitmap = ensureSoftwareArgb8888(bitmap)
+        return LoadedImageData(
+            previewBitmap = softwareBitmap,
+            originalWidth = originalW.coerceAtLeast(softwareBitmap.width),
+            originalHeight = originalH.coerceAtLeast(softwareBitmap.height),
+            hasAlpha = softwareBitmap.hasAlpha(),
+            cachedSourceFilePath = cachedPath
+        )
+    }
+
+    private fun decodeWithParcelFileDescriptor(
+        context: Context,
+        uri: Uri,
+        maxDimension: Int?,
+        cachedPath: String?
+    ): LoadedImageData {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+        } ?: throw ImageDecodeException("Unable to open file descriptor")
+
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw ImageDecodeException("Invalid image bounds")
+        }
+
+        val exifOrientation = runCatching {
+            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                ExifInterface(pfd.fileDescriptor).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        var sample = if (maxDimension != null) {
+            computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        } else {
+            1
+        }
+        var decoded: Bitmap? = null
+        repeat(3) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                decoded = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, opts)
+                }
+                if (decoded != null) return@repeat
+            } catch (_: OutOfMemoryError) {
+                sample *= 2
+            }
+        }
+        val raw = decoded ?: throw ImageDecodeException("BitmapFactory descriptor decode returned null")
+        val oriented = ensureSoftwareArgb8888(applyExifOrientation(raw, exifOrientation))
+        val (origW, origH) = computeOrientedDimensions(bounds.outWidth, bounds.outHeight, exifOrientation)
+        val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(oriented, maxDimension) else oriented
+        return LoadedImageData(
+            previewBitmap = finalBitmap,
+            originalWidth = origW,
+            originalHeight = origH,
+            hasAlpha = finalBitmap.hasAlpha(),
+            cachedSourceFilePath = cachedPath
+        )
+    }
+
+    private fun decodeWithInputStream(
+        context: Context,
+        uri: Uri,
+        maxDimension: Int?,
+        cachedPath: String?
+    ): LoadedImageData {
+        val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IllegalStateException("Unable to open image stream")
+        } ?: throw ImagePermissionException("Unable to open image stream")
 
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IllegalArgumentException("Unsupported or corrupted image format")
+            throw ImageDecodeException("Unsupported or corrupted image format")
         }
 
-        val exifOrientation = try {
+        val exifOrientation = runCatching {
             resolver.openInputStream(uri)?.use { stream ->
                 ExifInterface(stream).getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
                     ExifInterface.ORIENTATION_NORMAL
                 )
             } ?: ExifInterface.ORIENTATION_NORMAL
-        } catch (_: Exception) {
-            ExifInterface.ORIENTATION_NORMAL
-        }
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        val sampleSize = if (maxDimension != null) {
+        var sample = if (maxDimension != null) {
             computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
         } else {
             1
         }
-
-        var decoded = decodeUriWithRetry(context, uri, sampleSize)
-        decoded = applyExifOrientation(decoded, exifOrientation)
-
-        val orientedDims = computeOrientedDimensions(
-            bounds.outWidth,
-            bounds.outHeight,
-            exifOrientation
-        )
-
-        val finalBitmap = if (maxDimension != null) {
-            scaleDownIfNeeded(decoded, maxDimension)
-        } else {
-            decoded
-        }
-
-        return LoadedImageData(
-            previewBitmap = finalBitmap,
-            originalWidth = orientedDims.first,
-            originalHeight = orientedDims.second
-        )
-    }
-
-    private fun decodeUriWithRetry(context: Context, uri: Uri, initialSampleSize: Int): Bitmap {
-        var sample = initialSampleSize.coerceAtLeast(1)
+        var decoded: Bitmap? = null
         repeat(3) {
             try {
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
                 }
-                val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                decoded = resolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, opts)
                 }
-                if (bmp != null) return bmp
+                if (decoded != null) return@repeat
             } catch (_: OutOfMemoryError) {
                 sample *= 2
             }
         }
-        throw OutOfMemoryError("Image too large to decode safely")
+        val raw = decoded ?: throw ImageDecodeException("Failed to decode bitmap stream")
+        val oriented = ensureSoftwareArgb8888(applyExifOrientation(raw, exifOrientation))
+        val (origW, origH) = computeOrientedDimensions(bounds.outWidth, bounds.outHeight, exifOrientation)
+        val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(oriented, maxDimension) else oriented
+        return LoadedImageData(
+            previewBitmap = finalBitmap,
+            originalWidth = origW,
+            originalHeight = origH,
+            hasAlpha = finalBitmap.hasAlpha(),
+            cachedSourceFilePath = cachedPath
+        )
     }
 
     private fun loadFromDrawable(
@@ -133,7 +379,7 @@ object ImageLoaderHelper {
     ): LoadedImageData {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(context.resources, drawableRes, bounds)
-        val sampleSize = if (maxDimension != null) {
+        val sampleSize = if (maxDimension != null && bounds.outWidth > 0) {
             computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
         } else {
             1
@@ -141,15 +387,32 @@ object ImageLoaderHelper {
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
         }
         val decoded = BitmapFactory.decodeResource(context.resources, drawableRes, opts)
-            ?: throw IllegalStateException("Failed to decode sample asset")
-        val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(decoded, maxDimension) else decoded
+            ?: throw ImageDecodeException("Failed to decode sample asset")
+        val ensured = ensureSoftwareArgb8888(decoded)
+        val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(ensured, maxDimension) else ensured
         return LoadedImageData(
             previewBitmap = finalBitmap,
             originalWidth = bounds.outWidth.coerceAtLeast(finalBitmap.width),
-            originalHeight = bounds.outHeight.coerceAtLeast(finalBitmap.height)
+            originalHeight = bounds.outHeight.coerceAtLeast(finalBitmap.height),
+            hasAlpha = finalBitmap.hasAlpha(),
+            cachedSourceFilePath = null
         )
+    }
+
+    private fun ensureSoftwareArgb8888(bitmap: Bitmap): Bitmap {
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            bitmap.config == Bitmap.Config.HARDWARE
+        if (!isHardware && bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.isMutable) {
+            return bitmap
+        }
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        if (copy !== bitmap && !bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+        return copy
     }
 
     private fun computeInSampleSize(width: Int, height: Int, maxDim: Int): Int {
