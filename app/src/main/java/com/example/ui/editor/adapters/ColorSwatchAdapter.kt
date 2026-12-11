@@ -7,18 +7,26 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.R
 import com.example.databinding.ItemColorSwatchBinding
 import com.example.model.BackgroundGradientPreset
+import com.example.model.TextGradientConfig
 
 sealed interface SwatchOption {
     data class SolidColor(val colorInt: Int) : SwatchOption
     data class GradientOption(val preset: BackgroundGradientPreset) : SwatchOption
+    data class CustomGradient(val config: TextGradientConfig) : SwatchOption
 }
 
 class ColorSwatchAdapter(
-    private val options: List<SwatchOption>,
+    private var options: List<SwatchOption>,
     private val onSelect: (SwatchOption) -> Unit
 ) : RecyclerView.Adapter<ColorSwatchAdapter.SwatchViewHolder>() {
 
     private var selectedOption: SwatchOption? = null
+
+    fun submitOptions(newOptions: List<SwatchOption>, selected: SwatchOption? = selectedOption) {
+        options = newOptions
+        selectedOption = selected
+        notifyDataSetChanged()
+    }
 
     fun setSelected(option: SwatchOption?) {
         selectedOption = option
@@ -50,14 +58,21 @@ class ColorSwatchAdapter(
                 is SwatchOption.SolidColor -> GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(option.colorInt)
-                    setStroke(2, 0x33FFFFFF)
+                    setStroke(2, 0x44FFFFFF)
                 }
                 is SwatchOption.GradientOption -> GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(option.preset.startColor, option.preset.endColor)
                 ).apply {
                     shape = GradientDrawable.OVAL
-                    setStroke(2, 0x33FFFFFF)
+                    setStroke(2, 0x44FFFFFF)
+                }
+                is SwatchOption.CustomGradient -> GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    option.config.normalizedColors()
+                ).apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(2, 0x44FFFFFF)
                 }
             }
             binding.viewSwatchFill.background = drawable

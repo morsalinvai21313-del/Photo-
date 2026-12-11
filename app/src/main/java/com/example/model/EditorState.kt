@@ -169,33 +169,48 @@ data class EffectsState(
     fun isDefault(): Boolean = blur == 0f && vignette == 0f && grain == 0f && softGlow == 0f
 }
 
-enum class TextAlignOption {
-    LEFT, CENTER, RIGHT
-}
-
-data class TextOverlayLayer(
-    val id: String,
-    val text: String,
-    val colorInt: Int = Color.WHITE,
-    val fontSizeSp: Float = 28f,
-    val isBold: Boolean = true,
-    val isItalic: Boolean = false,
-    val alignment: TextAlignOption = TextAlignOption.CENTER,
-    val x: Float = 0.5f,
-    val y: Float = 0.5f,
-    val isVisible: Boolean = true
-)
 
 data class StickerOverlayLayer(
     val id: String,
+    val customName: String? = null,
     @DrawableRes val drawableRes: Int,
     @StringRes val labelRes: Int,
     val x: Float = 0.5f,
     val y: Float = 0.5f,
     val scale: Float = 0.22f,
+    val widthRatio: Float = scale,
+    val heightRatio: Float = scale,
     val rotationDegrees: Float = 0f,
-    val isVisible: Boolean = true
-)
+    val opacity: Float = 1f,
+    val aspectLocked: Boolean = true,
+    val isVisible: Boolean = true,
+    val isLocked: Boolean = false,
+    val lockMode: LayerLockMode = LayerLockMode.NONE,
+    val parentGroupId: String? = null
+) {
+    val effectiveLockMode: LayerLockMode
+        get() = if (lockMode != LayerLockMode.NONE) lockMode else if (isLocked) LayerLockMode.ALL else LayerLockMode.NONE
+}
+
+data class MergedOverlayLayer(
+    val id: String,
+    val customName: String,
+    val bakedPngPath: String,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val widthRatio: Float = 1f,
+    val heightRatio: Float = 1f,
+    val rotationDegrees: Float = 0f,
+    val opacity: Float = 1f,
+    val aspectLocked: Boolean = true,
+    val isVisible: Boolean = true,
+    val isLocked: Boolean = false,
+    val lockMode: LayerLockMode = LayerLockMode.NONE,
+    val parentGroupId: String? = null
+) {
+    val effectiveLockMode: LayerLockMode
+        get() = if (lockMode != LayerLockMode.NONE) lockMode else if (isLocked) LayerLockMode.ALL else LayerLockMode.NONE
+}
 
 enum class BackgroundMode {
     NONE, SOLID, GRADIENT, IMAGE
@@ -228,25 +243,70 @@ data class BackgroundState(
 sealed interface EditorLayerItem {
     val id: String
     val isVisible: Boolean
+    val isLocked: Boolean
+    val lockMode: LayerLockMode
+    val parentGroupId: String?
 
     data class ImageLayer(
         override val id: String = LAYER_MAIN_IMAGE_ID,
         val width: Int,
         val height: Int,
-        override val isVisible: Boolean
-    ) : EditorLayerItem
+        override val isVisible: Boolean,
+        override val lockMode: LayerLockMode = LayerLockMode.ALL,
+        override val parentGroupId: String? = null
+    ) : EditorLayerItem {
+        override val isLocked: Boolean get() = lockMode.isLocked()
+    }
 
     data class BackgroundLayer(
         override val id: String = LAYER_BACKGROUND_ID,
         val mode: BackgroundMode,
-        override val isVisible: Boolean
-    ) : EditorLayerItem
+        override val isVisible: Boolean,
+        override val lockMode: LayerLockMode = LayerLockMode.ALL,
+        override val parentGroupId: String? = null
+    ) : EditorLayerItem {
+        override val isLocked: Boolean get() = lockMode.isLocked()
+    }
+
+    data class GroupLayer(
+        val group: LayerGroup,
+        val childCount: Int
+    ) : EditorLayerItem {
+        override val id: String get() = group.id
+        override val isVisible: Boolean get() = group.isVisible
+        override val lockMode: LayerLockMode get() = group.lockMode
+        override val isLocked: Boolean get() = group.isLocked
+        override val parentGroupId: String? get() = null
+    }
+
+    data class ImageOverlayItem(
+        val layer: ImageOverlayLayer
+    ) : EditorLayerItem {
+        override val id: String get() = layer.id
+        override val isVisible: Boolean get() = layer.isVisible
+        override val lockMode: LayerLockMode get() = layer.lockMode
+        override val isLocked: Boolean get() = layer.isLocked
+        override val parentGroupId: String? get() = layer.parentGroupId
+    }
 
     data class TextLayer(
         val layer: TextOverlayLayer
     ) : EditorLayerItem {
         override val id: String get() = layer.id
         override val isVisible: Boolean get() = layer.isVisible
+        override val lockMode: LayerLockMode get() = layer.effectiveLockMode
+        override val isLocked: Boolean get() = lockMode.isLocked()
+        override val parentGroupId: String? get() = layer.parentGroupId
+    }
+
+    data class ShapeLayer(
+        val layer: ShapeOverlayLayer
+    ) : EditorLayerItem {
+        override val id: String get() = layer.id
+        override val isVisible: Boolean get() = layer.isVisible
+        override val lockMode: LayerLockMode get() = layer.effectiveLockMode
+        override val isLocked: Boolean get() = lockMode.isLocked()
+        override val parentGroupId: String? get() = layer.parentGroupId
     }
 
     data class StickerLayer(
@@ -254,6 +314,19 @@ sealed interface EditorLayerItem {
     ) : EditorLayerItem {
         override val id: String get() = layer.id
         override val isVisible: Boolean get() = layer.isVisible
+        override val lockMode: LayerLockMode get() = layer.effectiveLockMode
+        override val isLocked: Boolean get() = lockMode.isLocked()
+        override val parentGroupId: String? get() = layer.parentGroupId
+    }
+
+    data class MergedLayer(
+        val layer: MergedOverlayLayer
+    ) : EditorLayerItem {
+        override val id: String get() = layer.id
+        override val isVisible: Boolean get() = layer.isVisible
+        override val lockMode: LayerLockMode get() = layer.effectiveLockMode
+        override val isLocked: Boolean get() = lockMode.isLocked()
+        override val parentGroupId: String? get() = layer.parentGroupId
     }
 
     companion object {
@@ -269,10 +342,24 @@ data class EditorSnapshot(
     val effects: EffectsState = EffectsState(),
     val background: BackgroundState = BackgroundState(),
     val imageLayerVisible: Boolean = true,
+    val imageLayerLockMode: LayerLockMode = LayerLockMode.ALL,
+    val backgroundLockMode: LayerLockMode = LayerLockMode.ALL,
     val textLayers: List<TextOverlayLayer> = emptyList(),
+    val shapeLayers: List<ShapeOverlayLayer> = emptyList(),
     val stickerLayers: List<StickerOverlayLayer> = emptyList(),
-    val overlayOrder: List<String> = emptyList()
+    val imageOverlays: List<ImageOverlayLayer> = emptyList(),
+    val mergedLayers: List<MergedOverlayLayer> = emptyList(),
+    val groups: List<LayerGroup> = emptyList(),
+    val overlayOrder: List<String> = emptyList(),
+    val snappingEnabled: Boolean = true
 ) {
+    fun hasOverlays(): Boolean =
+        textLayers.isNotEmpty() ||
+            shapeLayers.isNotEmpty() ||
+            stickerLayers.isNotEmpty() ||
+            imageOverlays.isNotEmpty() ||
+            mergedLayers.isNotEmpty()
+
     fun hasChanges(): Boolean =
         !transform.isDefault() ||
             !adjustments.isDefault() ||
@@ -280,39 +367,122 @@ data class EditorSnapshot(
             !effects.isDefault() ||
             !background.isDefault() ||
             !imageLayerVisible ||
-            textLayers.isNotEmpty() ||
-            stickerLayers.isNotEmpty()
+            hasOverlays()
 
     fun findTextLayer(id: String?): TextOverlayLayer? = textLayers.firstOrNull { it.id == id }
-
+    fun findShapeLayer(id: String?): ShapeOverlayLayer? = shapeLayers.firstOrNull { it.id == id }
     fun findStickerLayer(id: String?): StickerOverlayLayer? = stickerLayers.firstOrNull { it.id == id }
+    fun findImageOverlay(id: String?): ImageOverlayLayer? = imageOverlays.firstOrNull { it.id == id }
+    fun findMergedLayer(id: String?): MergedOverlayLayer? = mergedLayers.firstOrNull { it.id == id }
+    fun findGroup(id: String?): LayerGroup? = groups.firstOrNull { it.id == id }
+
+    fun getOverlayParentGroupId(id: String?): String? {
+        if (id == null) return null
+        return findTextLayer(id)?.parentGroupId
+            ?: findShapeLayer(id)?.parentGroupId
+            ?: findStickerLayer(id)?.parentGroupId
+            ?: findImageOverlay(id)?.parentGroupId
+            ?: findMergedLayer(id)?.parentGroupId
+    }
+
+    fun getGroupChildIds(groupId: String): List<String> {
+        return effectiveOverlayOrder().filter { getOverlayParentGroupId(it) == groupId }
+    }
+
+    fun getOverlayLockMode(id: String?): LayerLockMode {
+        if (id == null) return LayerLockMode.NONE
+        findGroup(id)?.let { return it.lockMode }
+        val parentMode = getOverlayParentGroupId(id)?.let { findGroup(it)?.lockMode } ?: LayerLockMode.NONE
+        val ownMode = findTextLayer(id)?.effectiveLockMode
+            ?: findShapeLayer(id)?.effectiveLockMode
+            ?: findStickerLayer(id)?.effectiveLockMode
+            ?: findImageOverlay(id)?.lockMode
+            ?: findMergedLayer(id)?.effectiveLockMode
+            ?: if (id == EditorLayerItem.LAYER_MAIN_IMAGE_ID) imageLayerLockMode else LayerLockMode.NONE
+        return if (parentMode == LayerLockMode.ALL) LayerLockMode.ALL
+        else if (ownMode != LayerLockMode.NONE) ownMode
+        else parentMode
+    }
+
+    fun isOverlayLocked(id: String?): Boolean = getOverlayLockMode(id).blocksTransform()
+
+    fun isOverlayVisibleInHierarchy(id: String): Boolean {
+        val ownVisible = findTextLayer(id)?.isVisible
+            ?: findShapeLayer(id)?.isVisible
+            ?: findStickerLayer(id)?.isVisible
+            ?: findImageOverlay(id)?.isVisible
+            ?: findMergedLayer(id)?.isVisible
+            ?: true
+        if (!ownVisible) return false
+        val gid = getOverlayParentGroupId(id) ?: return true
+        return findGroup(gid)?.isVisible ?: true
+    }
+
+    fun isAspectLocked(id: String?): Boolean {
+        if (id == null) return true
+        if (findGroup(id) != null) return true
+        return findTextLayer(id)?.aspectLocked
+            ?: findShapeLayer(id)?.aspectLocked
+            ?: findStickerLayer(id)?.aspectLocked
+            ?: findImageOverlay(id)?.aspectLocked
+            ?: findMergedLayer(id)?.aspectLocked
+            ?: true
+    }
+
+    fun effectiveOverlayOrder(): List<String> {
+        val knownIds = buildList {
+            mergedLayers.forEach { add(it.id) }
+            imageOverlays.forEach { add(it.id) }
+            shapeLayers.forEach { add(it.id) }
+            stickerLayers.forEach { add(it.id) }
+            textLayers.forEach { add(it.id) }
+        }
+        if (overlayOrder.isEmpty()) return knownIds
+        val set = knownIds.toSet()
+        val ordered = overlayOrder.filter { it in set }.toMutableList()
+        knownIds.forEach { id ->
+            if (id !in ordered) ordered.add(id)
+        }
+        return ordered
+    }
 
     fun buildOrderedLayers(width: Int, height: Int): List<EditorLayerItem> {
         val result = mutableListOf<EditorLayerItem>()
-        // Top-most overlays first (reverse of bottom-to-top overlayOrder)
         val textMap = textLayers.associateBy { it.id }
+        val shapeMap = shapeLayers.associateBy { it.id }
         val stickerMap = stickerLayers.associateBy { it.id }
-        val orderedIds = if (overlayOrder.isNotEmpty()) {
-            overlayOrder.asReversed()
-        } else {
-            (stickerLayers.map { it.id } + textLayers.map { it.id }).asReversed()
-        }
-        orderedIds.forEach { layerId ->
-            textMap[layerId]?.let { result.add(EditorLayerItem.TextLayer(it)) }
-            stickerMap[layerId]?.let { result.add(EditorLayerItem.StickerLayer(it)) }
+        val imgMap = imageOverlays.associateBy { it.id }
+        val mergedMap = mergedLayers.associateBy { it.id }
+        val emittedGroups = HashSet<String>()
+
+        effectiveOverlayOrder().asReversed().forEach { layerId ->
+            val gid = getOverlayParentGroupId(layerId)
+            val group = gid?.let { findGroup(it) }
+            if (group != null && emittedGroups.add(group.id)) {
+                result.add(EditorLayerItem.GroupLayer(group, getGroupChildIds(group.id).size))
+            }
+            if (group == null || !group.isCollapsed) {
+                textMap[layerId]?.let { result.add(EditorLayerItem.TextLayer(it)) }
+                shapeMap[layerId]?.let { result.add(EditorLayerItem.ShapeLayer(it)) }
+                stickerMap[layerId]?.let { result.add(EditorLayerItem.StickerLayer(it)) }
+                imgMap[layerId]?.let { result.add(EditorLayerItem.ImageOverlayItem(it)) }
+                mergedMap[layerId]?.let { result.add(EditorLayerItem.MergedLayer(it)) }
+            }
         }
         result.add(
             EditorLayerItem.ImageLayer(
                 width = width,
                 height = height,
-                isVisible = imageLayerVisible
+                isVisible = imageLayerVisible,
+                lockMode = imageLayerLockMode
             )
         )
         if (background.mode != BackgroundMode.NONE) {
             result.add(
                 EditorLayerItem.BackgroundLayer(
                     mode = background.mode,
-                    isVisible = background.isVisible
+                    isVisible = background.isVisible,
+                    lockMode = backgroundLockMode
                 )
             )
         }
@@ -332,7 +502,9 @@ enum class EditorToolType(
     EFFECTS(R.string.ed_tool_effects, R.drawable.ic_effects),
     BLUR(R.string.ed_tool_blur, R.drawable.ic_blur_bg),
     TEXT(R.string.ed_tool_text, R.drawable.ic_text),
+    SHAPE(R.string.ed_tool_shape, R.drawable.ic_shapes),
     STICKERS(R.string.ed_tool_stickers, R.drawable.ic_stickers),
+    TRANSFORM(R.string.ed_tool_transform, R.drawable.ic_resize),
     BACKGROUND(R.string.ed_tool_background, R.drawable.ic_background),
     LAYERS(R.string.ed_tool_layers, R.drawable.ic_layers),
     MORE(R.string.ed_tool_more, R.drawable.ic_more_horiz)
@@ -348,5 +520,6 @@ data class ExportResult(
     val fileName: String,
     val width: Int,
     val height: Int,
-    val outputUriString: String
+    val outputUriString: String,
+    val fileSizeBytes: Long = 0L
 )

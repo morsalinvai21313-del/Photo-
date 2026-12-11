@@ -3,29 +3,77 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/layerItemRoot"
     android:layout_width="match_parent"
-    android:layout_height="52dp"
+    android:layout_height="54dp"
     android:layout_marginBottom="6dp"
     android:background="@drawable/bg_card_surface"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="10dp"
-    android:paddingEnd="6dp">
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp">
+
+    <View
+        android:id="@+id/viewGroupIndent"
+        android:layout_width="14dp"
+        android:layout_height="1dp"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/ivLayerDragHandle"
+        android:layout_width="24dp"
+        android:layout_height="36dp"
+        android:contentDescription="@string/cd_layer_drag"
+        android:padding="4dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_drag_handle"
+        app:tint="@color/text_muted" />
+
+    <CheckBox
+        android:id="@+id/cbLayerMultiSelect"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:buttonTint="@color/accent_coral"
+        android:contentDescription="@string/cd_layer_select"
+        android:minWidth="0dp"
+        android:minHeight="0dp" />
+
+    <ImageButton
+        android:id="@+id/btnGroupCollapse"
+        android:layout_width="28dp"
+        android:layout_height="36dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/cd_group_toggle"
+        android:padding="5dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_arrow_down"
+        android:visibility="gone"
+        app:tint="@color/text_primary" />
 
     <ImageButton
         android:id="@+id/btnLayerVisibility"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="32dp"
+        android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/cd_layer_visibility"
-        android:padding="9dp"
+        android:padding="6dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_visibility"
         app:tint="@color/text_primary" />
 
+    <ImageButton
+        android:id="@+id/btnLayerLock"
+        android:layout_width="30dp"
+        android:layout_height="36dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/cd_layer_lock"
+        android:padding="6dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_unlock"
+        app:tint="@color/text_secondary" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
+        android:layout_marginStart="4dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -37,7 +85,7 @@
             android:fontFamily="@font/plus_jakarta_sans"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
@@ -48,39 +96,50 @@
             android:fontFamily="@font/inter"
             android:maxLines="1"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
 
     </LinearLayout>
 
     <ImageButton
         android:id="@+id/btnLayerUp"
-        android:layout_width="36dp"
+        android:layout_width="28dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/cd_layer_up"
-        android:padding="7dp"
+        android:padding="5dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_arrow_up"
         app:tint="@color/text_secondary" />
 
     <ImageButton
         android:id="@+id/btnLayerDown"
-        android:layout_width="36dp"
+        android:layout_width="28dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/cd_layer_down"
-        android:padding="7dp"
+        android:padding="5dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_arrow_down"
         app:tint="@color/text_secondary" />
 
     <ImageButton
+        android:id="@+id/btnLayerActions"
+        android:layout_width="32dp"
+        android:layout_height="36dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/cd_layer_actions"
+        android:padding="6dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_more_horiz"
+        app:tint="@color/text_primary" />
+
+    <ImageButton
         android:id="@+id/btnLayerDelete"
-        android:layout_width="36dp"
+        android:layout_width="30dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/cd_layer_delete"
-        android:padding="8dp"
+        android:padding="6dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_delete"
         app:tint="@color/accent_coral" />

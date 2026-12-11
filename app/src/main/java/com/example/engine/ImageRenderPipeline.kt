@@ -88,12 +88,16 @@ object ImageRenderPipeline {
             composited
         }
 
-        if (includeOverlays && context != null &&
-            (snapshot.textLayers.isNotEmpty() || snapshot.stickerLayers.isNotEmpty())
-        ) {
+        if (includeOverlays && context != null && snapshot.hasOverlays()) {
             val canvas = Canvas(finalBitmap)
             val rect = RectF(0f, 0f, finalBitmap.width.toFloat(), finalBitmap.height.toFloat())
-            ImageOverlayRenderer.drawOverlays(context, canvas, rect, snapshot)
+            ImageOverlayRenderer.drawOverlays(
+                context = context,
+                canvas = canvas,
+                imageRect = rect,
+                snapshot = snapshot,
+                usePreviewCache = false
+            )
         }
 
         return finalBitmap
