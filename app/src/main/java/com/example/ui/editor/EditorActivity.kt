@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.R
 import com.example.data.HomeCatalog
 import com.example.data.StickerCatalog
+import com.example.data.StickerLibraryRepository
 import com.example.databinding.ActivityEditorBinding
 import com.example.engine.FontManager
 import com.example.model.AdjustmentType
@@ -40,10 +41,10 @@ import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.CropRatioAdapter
 import com.example.ui.editor.adapters.EditorToolAdapter
 import com.example.ui.editor.adapters.FilterAdapter
-import com.example.ui.editor.adapters.StickerAdapter
 import com.example.ui.editor.adapters.SwatchOption
 import com.example.ui.editor.panels.LayersPanelController
 import com.example.ui.editor.panels.ShapeStudioPanelController
+import com.example.ui.editor.panels.StickerStudioPanelController
 import com.example.ui.editor.panels.TextStudioPanelController
 import com.example.ui.editor.panels.TransformPanelController
 import com.example.utils.InsetsHelper
@@ -62,10 +63,10 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var adjustmentAdapter: AdjustmentChipAdapter
     private lateinit var cropRatioAdapter: CropRatioAdapter
     private lateinit var filterAdapter: FilterAdapter
-    private lateinit var stickerAdapter: StickerAdapter
     private lateinit var bgSwatchAdapter: ColorSwatchAdapter
     private lateinit var textStudioController: TextStudioPanelController
     private lateinit var shapeStudioController: ShapeStudioPanelController
+    private lateinit var stickerStudioController: StickerStudioPanelController
     private lateinit var transformPanelController: TransformPanelController
     private lateinit var layersPanelController: LayersPanelController
 
@@ -94,6 +95,28 @@ class EditorActivity : AppCompatActivity() {
             }
             takeBestEffortPersistablePermission(uri)
             viewModel.setBackgroundImageUri(this, uri)
+        }
+
+    private val importStickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            takeBestEffortPersistablePermission(uri)
+            val result = StickerLibraryRepository.importStickerFromUri(this, uri)
+            result.onSuccess { asset ->
+                stickerStudioController.refreshAfterExternalChange()
+                viewModel.addStickerLibraryAsset(this, asset)
+                Snackbar.make(
+                    binding.root,
+                    getString(R.string.sticker_import_success, asset.name),
+                    Snackbar.LENGTH_SHORT
+                ).show()
+            }.onFailure { err ->
+                Snackbar.make(
+                    binding.root,
+                    err.message ?: getString(R.string.sticker_import_failed),
+                    Snackbar.LENGTH_LONG
+                ).show()
+            }
         }
 
     private val importFontLauncher =
@@ -417,27 +440,17 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun setupStickersPanel() {
-        val p = binding.panelStickers
-        stickerAdapter = StickerAdapter(StickerCatalog.getStickers()) { asset ->
-            viewModel.addSticker(asset)
-        }
-        p.rvStickers.layoutManager =
-            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        p.rvStickers.adapter = stickerAdapter
-
-        p.sliderStickerSize.addOnChangeListener { _, value, fromUser ->
-            if (fromUser && !suppressSliderCallbacks) {
-                viewModel.updateSelectedStickerScale(value)
+        stickerStudioController = StickerStudioPanelController(
+            activity = this,
+            binding = binding.panelStickers,
+            viewModel = viewModel,
+            onRequestImportSticker = {
+                importStickerLauncher.launch(
+                    arrayOf("image/png", "image/webp", "image/jpeg", "image/svg+xml")
+                )
             }
-        }
-        p.sliderStickerRotate.addOnChangeListener { _, value, fromUser ->
-            if (fromUser && !suppressSliderCallbacks) {
-                viewModel.updateSelectedStickerRotation(value)
-            }
-        }
-        p.btnDeleteSticker.setOnClickListener { viewModel.deleteSelectedSticker() }
-        p.btnStickersCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
-        p.btnStickersApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+        )
+        stickerStudioController.setup()
     }
 
     private fun setupBackgroundPanel() {
@@ -738,22 +751,7 @@ class EditorActivity : AppCompatActivity() {
 
                 EditorToolType.SHAPE -> shapeStudioController.render(state)
 
-                EditorToolType.STICKERS -> {
-                    val selSticker = state.selectedStickerLayer()
-                    val p = binding.panelStickers
-                    val hasSticker = selSticker != null
-                    p.btnDeleteSticker.isEnabled = hasSticker
-                    p.btnDeleteSticker.alpha = if (hasSticker) 1f else 0.45f
-                    p.stickerTransformControls.visibility = if (hasSticker) View.VISIBLE else View.GONE
-                    if (selSticker != null) {
-                        val sizePct = (selSticker.scale * 100f).roundToInt().coerceIn(8, 60)
-                        val rotDeg = selSticker.rotationDegrees.roundToInt().coerceIn(-180, 180)
-                        p.sliderStickerSize.value = sizePct.toFloat()
-                        p.tvStickerSizeValue.text = getString(R.string.percent_format, sizePct)
-                        p.sliderStickerRotate.value = rotDeg.toFloat()
-                        p.tvStickerRotateValue.text = getString(R.string.crop_degrees_format, rotDeg)
-                    }
-                }
+                EditorToolType.STICKERS -> stickerStudioController.render(state)
 
                 EditorToolType.BACKGROUND -> {
                     val bg = state.workingSnapshot.background

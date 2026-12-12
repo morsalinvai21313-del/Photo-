@@ -276,6 +276,34 @@ object LayerOperationsManager {
         return snapshot.copy(overlayOrder = reversedBottomToTop)
     }
 
+    fun batchSetLockMode(snapshot: EditorSnapshot, selectedIds: Set<String>, mode: LayerLockMode): EditorSnapshot {
+        if (selectedIds.isEmpty()) return snapshot
+        var updated = snapshot
+        selectedIds.forEach { id ->
+            updated = setLockMode(updated, id, mode)
+        }
+        return updated
+    }
+
+    fun batchSetVisibility(snapshot: EditorSnapshot, selectedIds: Set<String>, visible: Boolean): EditorSnapshot {
+        if (selectedIds.isEmpty()) return snapshot
+        val ids = selectedIds.toSet()
+        return snapshot.copy(
+            imageLayerVisible = if (EditorLayerItem.LAYER_MAIN_IMAGE_ID in ids) visible else snapshot.imageLayerVisible,
+            background = if (EditorLayerItem.LAYER_BACKGROUND_ID in ids) {
+                snapshot.background.copy(isVisible = visible)
+            } else {
+                snapshot.background
+            },
+            groups = snapshot.groups.map { if (it.id in ids) it.copy(isVisible = visible) else it },
+            textLayers = snapshot.textLayers.map { if (it.id in ids) it.copy(isVisible = visible) else it },
+            shapeLayers = snapshot.shapeLayers.map { if (it.id in ids) it.copy(isVisible = visible) else it },
+            stickerLayers = snapshot.stickerLayers.map { if (it.id in ids) it.copy(isVisible = visible) else it },
+            imageOverlays = snapshot.imageOverlays.map { if (it.id in ids) it.copy(isVisible = visible) else it },
+            mergedLayers = snapshot.mergedLayers.map { if (it.id in ids) it.copy(isVisible = visible) else it }
+        )
+    }
+
     fun expandToOverlayIds(snapshot: EditorSnapshot, selectedIds: Set<String>): Set<String> {
         val validAll = snapshot.effectiveOverlayOrder().toSet()
         val result = linkedSetOf<String>()
@@ -289,108 +317,240 @@ object LayerOperationsManager {
         return result
     }
 
+    data class MergeSelectionAnalysis(
+        val allExpandedIds: Set<String>,
+        val lockedIds: Set<String>,
+        val unlockedIds: Set<String>,
+        val unlockedHiddenIds: Set<String>,
+        val unlockedVisibleIds: Set<String>,
+        val containsNonOverlaySystemLayer: Boolean
+    )
+
+    fun analyzeMergeSelection(snapshot: EditorSnapshot, selectedIds: Set<String>): MergeSelectionAnalysis {
+        val hasSystem = EditorLayerItem.LAYER_MAIN_IMAGE_ID in selectedIds ||
+            EditorLayerItem.LAYER_BACKGROUND_ID in selectedIds
+        val expanded = expandToOverlayIds(snapshot, selectedIds)
+        val locked = linkedSetOf<String>()
+        val unlocked = linkedSetOf<String>()
+        val unlockedHidden = linkedSetOf<String>()
+        val unlockedVisible = linkedSetOf<String>()
+
+        expanded.forEach { id ->
+            if (snapshot.getOverlayLockMode(id).isLocked()) {
+                locked.add(id)
+            } else {
+                unlocked.add(id)
+                if (snapshot.isOverlayVisibleInHierarchy(id)) {
+                    unlockedVisible.add(id)
+                } else {
+                    unlockedHidden.add(id)
+                }
+            }
+        }
+
+        return MergeSelectionAnalysis(
+            allExpandedIds = expanded,
+            lockedIds = locked,
+            unlockedIds = unlocked,
+            unlockedHiddenIds = unlockedHidden,
+            unlockedVisibleIds = unlockedVisible,
+            containsNonOverlaySystemLayer = hasSystem
+        )
+    }
+
+    fun computeMergeDownPair(snapshot: EditorSnapshot, activeLayerId: String?): Set<String>? {
+        if (activeLayerId == null) return null
+        val order = snapshot.effectiveOverlayOrder() // bottom-to-top
+        val idx = order.indexOf(activeLayerId)
+        if (idx <= 0) return null
+        val lowerId = order[idx - 1]
+        return linkedSetOf(lowerId, activeLayerId)
+    }
+
+    fun findVisibleOverlayIds(snapshot: EditorSnapshot): Set<String> {
+        return snapshot.effectiveOverlayOrder()
+            .filter { snapshot.isOverlayVisibleInHierarchy(it) }
+            .toCollection(linkedSetOf())
+    }
+
     fun mergeSelectedLayers(
         context: Context,
         snapshot: EditorSnapshot,
         selectedIds: Set<String>,
         canvasWidth: Int,
-        canvasHeight: Int
+        canvasHeight: Int,
+        includeHiddenSelected: Boolean = true,
+        customMergedName: String? = null
     ): EditorSnapshot? {
-        val targetIds = expandToOverlayIds(snapshot, selectedIds)
+        val expanded = expandToOverlayIds(snapshot, selectedIds)
+        val targetIds = if (includeHiddenSelected) {
+            expanded
+        } else {
+            expanded.filter { snapshot.isOverlayVisibleInHierarchy(it) }.toCollection(linkedSetOf())
+        }
         if (targetIds.size < 2) return null
 
-        val w = canvasWidth.coerceIn(256, 2048)
-        val h = canvasHeight.coerceIn(256, 2048)
+        val rawW = canvasWidth.coerceAtLeast(256)
+        val rawH = canvasHeight.coerceAtLeast(256)
+        // Scale canvas cleanly for crisp vector/text bake while capping max side at 2048px for mid-range memory safety
+        val maxRaw = max(rawW, rawH).toFloat()
+        val scaleToOptimal = if (maxRaw < 1280f) (1280f / maxRaw) else if (maxRaw > 2048f) (2048f / maxRaw) else 1f
+        val w = (rawW * scaleToOptimal).roundToInt().coerceIn(256, 2048)
+        val h = (rawH * scaleToOptimal).roundToInt().coerceIn(256, 2048)
+
         val fullBmp = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
-        val fullCanvas = Canvas(fullBmp)
+        var croppedBmp: Bitmap? = null
+        try {
+            val fullCanvas = Canvas(fullBmp)
 
-        val selectedOnlySnapshot = snapshot.copy(
-            textLayers = snapshot.textLayers.filter { it.id in targetIds },
-            shapeLayers = snapshot.shapeLayers.filter { it.id in targetIds },
-            stickerLayers = snapshot.stickerLayers.filter { it.id in targetIds },
-            imageOverlays = snapshot.imageOverlays.filter { it.id in targetIds },
-            mergedLayers = snapshot.mergedLayers.filter { it.id in targetIds },
-            overlayOrder = snapshot.effectiveOverlayOrder().filter { it in targetIds }
-        )
+            // If user explicitly chose to include selected hidden layers, force visibility on for selected ones only
+            val selectedOnlySnapshot = snapshot.copy(
+                textLayers = snapshot.textLayers.filter { it.id in targetIds }.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                shapeLayers = snapshot.shapeLayers.filter { it.id in targetIds }.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                stickerLayers = snapshot.stickerLayers.filter { it.id in targetIds }.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                imageOverlays = snapshot.imageOverlays.filter { it.id in targetIds }.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                mergedLayers = snapshot.mergedLayers.filter { it.id in targetIds }.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                groups = snapshot.groups.map {
+                    if (includeHiddenSelected) it.copy(isVisible = true) else it
+                },
+                overlayOrder = snapshot.effectiveOverlayOrder().filter { it in targetIds }
+            )
 
-        val boxes = ImageOverlayRenderer.drawOverlays(
+            val boxes = ImageOverlayRenderer.drawOverlays(
+                context = context,
+                canvas = fullCanvas,
+                imageRect = RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                snapshot = selectedOnlySnapshot,
+                usePreviewCache = false
+            )
+
+            // Generous padding prevents shadow, glow, bevel, and 3D extrusion clipping while clamping safely
+            val padPx = max(w, h) * 0.045f
+            val union = RectF()
+            boxes.forEach { box ->
+                if (!box.bounds.isEmpty) union.union(box.bounds)
+            }
+            if (union.isEmpty) {
+                union.set(0f, 0f, w.toFloat(), h.toFloat())
+            } else {
+                union.inset(-padPx, -padPx)
+                union.intersect(0f, 0f, w.toFloat(), h.toFloat())
+            }
+
+            val cropX = union.left.roundToInt().coerceIn(0, w - 2)
+            val cropY = union.top.roundToInt().coerceIn(0, h - 2)
+            val cropW = union.width().roundToInt().coerceIn(2, w - cropX)
+            val cropH = union.height().roundToInt().coerceIn(2, h - cropY)
+
+            val localCropped = Bitmap.createBitmap(fullBmp, cropX, cropY, cropW, cropH)
+            croppedBmp = localCropped
+
+            val dir = File(context.cacheDir, "merged_layers").apply { if (!exists()) mkdirs() }
+            val outFile = File(dir, "merged_${UUID.randomUUID()}.png")
+            FileOutputStream(outFile).use { out ->
+                localCropped.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+
+            val centerNormX = ((cropX + cropW * 0.5f) / w.toFloat()).coerceIn(0.001f, 0.999f)
+            val centerNormY = ((cropY + cropH * 0.5f) / h.toFloat()).coerceIn(0.001f, 0.999f)
+            val shortSide = min(w, h).toFloat().coerceAtLeast(1f)
+            val widthRatio = (cropW / shortSide).coerceIn(0.005f, 4.0f)
+            val heightRatio = (cropH / shortSide).coerceIn(0.005f, 4.0f)
+
+            // Preserve shared group parent only if unselected siblings remain in that same group
+            val parentGroups = targetIds.map { snapshot.getOverlayParentGroupId(it) }.distinct()
+            val commonParent = if (parentGroups.size == 1 && parentGroups[0] != null) {
+                val gid = parentGroups[0]!!
+                val remainingSiblings = snapshot.getGroupChildIds(gid).any { it !in targetIds }
+                if (remainingSiblings) gid else null
+            } else {
+                null
+            }
+
+            val mergedId = "merged_${UUID.randomUUID()}"
+            val label = customMergedName?.takeIf { it.isNotBlank() } ?: "Merged (${targetIds.size} layers)"
+            val mergedLayer = MergedOverlayLayer(
+                id = mergedId,
+                customName = label,
+                bakedPngPath = outFile.absolutePath,
+                x = centerNormX,
+                y = centerNormY,
+                widthRatio = widthRatio,
+                heightRatio = heightRatio,
+                parentGroupId = commonParent
+            )
+
+            // Place the new merged layer at the LOWEST stacking position among selected layers,
+            // removing all old selected layers and preserving relative order of unselected layers.
+            val currentOrder = snapshot.effectiveOverlayOrder()
+            val lowestIdx = currentOrder.indexOfFirst { it in targetIds }.coerceAtLeast(0)
+            val nextOrder = mutableListOf<String>()
+            var inserted = false
+            currentOrder.forEachIndexed { idx, id ->
+                if (idx == lowestIdx && !inserted) {
+                    nextOrder.add(mergedId)
+                    inserted = true
+                }
+                if (id !in targetIds) {
+                    nextOrder.add(id)
+                }
+            }
+            if (!inserted) nextOrder.add(mergedId)
+
+            val result = snapshot.copy(
+                textLayers = snapshot.textLayers.filterNot { it.id in targetIds },
+                shapeLayers = snapshot.shapeLayers.filterNot { it.id in targetIds },
+                stickerLayers = snapshot.stickerLayers.filterNot { it.id in targetIds },
+                imageOverlays = snapshot.imageOverlays.filterNot { it.id in targetIds },
+                mergedLayers = snapshot.mergedLayers.filterNot { it.id in targetIds } + mergedLayer,
+                overlayOrder = nextOrder
+            )
+            return pruneEmptyGroups(result)
+        } finally {
+            if (!fullBmp.isRecycled) fullBmp.recycle()
+            if (croppedBmp != null && !croppedBmp.isRecycled) croppedBmp.recycle()
+        }
+    }
+
+    fun flattenProjectSnapshot(
+        context: Context,
+        snapshot: EditorSnapshot,
+        sourceBitmap: Bitmap
+    ): EditorSnapshot? {
+        val flattenedBmp = ImageRenderPipeline.render(
+            source = sourceBitmap,
+            snapshot = snapshot,
+            includeCrop = true,
             context = context,
-            canvas = fullCanvas,
-            imageRect = RectF(0f, 0f, w.toFloat(), h.toFloat()),
-            snapshot = selectedOnlySnapshot,
-            usePreviewCache = false
+            includeOverlays = true
         )
-
-        // Compute tight union bounding box including generous effect margin so shadows/3D aren't clipped
-        val padPx = max(w, h) * 0.05f
-        val union = RectF()
-        boxes.forEach { box ->
-            if (!box.bounds.isEmpty) union.union(box.bounds)
-        }
-        if (union.isEmpty) {
-            union.set(0f, 0f, w.toFloat(), h.toFloat())
-        } else {
-            union.inset(-padPx, -padPx)
-            union.intersect(0f, 0f, w.toFloat(), h.toFloat())
-        }
-
-        val cropX = union.left.roundToInt().coerceIn(0, w - 2)
-        val cropY = union.top.roundToInt().coerceIn(0, h - 2)
-        val cropW = union.width().roundToInt().coerceIn(2, w - cropX)
-        val cropH = union.height().roundToInt().coerceIn(2, h - cropY)
-
-        val croppedBmp = Bitmap.createBitmap(fullBmp, cropX, cropY, cropW, cropH)
-        fullBmp.recycle()
-
-        val dir = File(context.cacheDir, "merged_layers").apply { if (!exists()) mkdirs() }
-        val outFile = File(dir, "merged_${UUID.randomUUID()}.png")
-        FileOutputStream(outFile).use { out ->
-            croppedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-        croppedBmp.recycle()
-
-        val centerNormX = ((cropX + cropW * 0.5f) / w.toFloat()).coerceIn(0.05f, 0.95f)
-        val centerNormY = ((cropY + cropH * 0.5f) / h.toFloat()).coerceIn(0.05f, 0.95f)
-        val shortSide = min(w, h).toFloat().coerceAtLeast(1f)
-        val widthRatio = (cropW / shortSide).coerceIn(0.08f, 1.5f)
-        val heightRatio = (cropH / shortSide).coerceIn(0.08f, 1.5f)
-
-        val mergedId = "merged_${UUID.randomUUID()}"
-        val mergedLayer = MergedOverlayLayer(
-            id = mergedId,
-            customName = "Merged (${targetIds.size} layers)",
-            bakedPngPath = outFile.absolutePath,
-            x = centerNormX,
-            y = centerNormY,
-            widthRatio = widthRatio,
-            heightRatio = heightRatio
-        )
-
-        // Preserve stacking index at highest merged layer position, leaving unselected layers untouched
-        val currentOrder = snapshot.effectiveOverlayOrder()
-        val highestIdx = currentOrder.indexOfLast { it in targetIds }.coerceAtLeast(0)
-        val nextOrder = mutableListOf<String>()
-        var inserted = false
-        currentOrder.forEachIndexed { idx, id ->
-            if (idx == highestIdx && !inserted) {
-                nextOrder.add(mergedId)
-                inserted = true
+        return try {
+            val dir = File(context.cacheDir, "flattened_layers").apply { if (!exists()) mkdirs() }
+            val outFile = File(dir, "flattened_${UUID.randomUUID()}.png")
+            FileOutputStream(outFile).use { out ->
+                flattenedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-            if (id !in targetIds) {
-                nextOrder.add(id)
+            EditorSnapshot(
+                imageLayerVisible = true,
+                imageLayerLockMode = snapshot.imageLayerLockMode,
+                snappingEnabled = snapshot.snappingEnabled,
+                flattenedImagePath = outFile.absolutePath
+            )
+        } finally {
+            if (flattenedBmp !== sourceBitmap && !flattenedBmp.isRecycled) {
+                flattenedBmp.recycle()
             }
         }
-        if (!inserted) nextOrder.add(mergedId)
-
-        val result = snapshot.copy(
-            textLayers = snapshot.textLayers.filterNot { it.id in targetIds },
-            shapeLayers = snapshot.shapeLayers.filterNot { it.id in targetIds },
-            stickerLayers = snapshot.stickerLayers.filterNot { it.id in targetIds },
-            imageOverlays = snapshot.imageOverlays.filterNot { it.id in targetIds },
-            mergedLayers = snapshot.mergedLayers.filterNot { it.id in targetIds } + mergedLayer,
-            overlayOrder = nextOrder
-        )
-        return pruneEmptyGroups(result)
     }
 
     private fun pruneEmptyGroups(snapshot: EditorSnapshot): EditorSnapshot {

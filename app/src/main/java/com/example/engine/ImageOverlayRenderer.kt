@@ -32,6 +32,7 @@ object ImageOverlayRenderer {
 
     fun clearCache() {
         bitmapLayerCache.evictAll()
+        StickerRenderer.clearCache()
     }
 
     fun drawOverlays(
@@ -59,14 +60,14 @@ object ImageOverlayRenderer {
             val merged = mergedMap[layerId]
             if (merged != null) {
                 val eff = if (groupOpacity < 0.999f) merged.copy(opacity = merged.opacity * groupOpacity) else merged
-                val box = drawMergedLayer(canvas, imageRect, eff)
+                val box = drawMergedLayer(canvas, imageRect, eff, usePreviewCache)
                 if (!box.isEmpty) hitBoxes.add(OverlayHitBox(merged.id, box))
             }
 
             val imgLayer = imageMap[layerId]
             if (imgLayer != null) {
                 val eff = if (groupOpacity < 0.999f) imgLayer.copy(opacity = imgLayer.opacity * groupOpacity) else imgLayer
-                val box = drawImageOverlayLayer(canvas, imageRect, eff)
+                val box = drawImageOverlayLayer(canvas, imageRect, eff, usePreviewCache)
                 if (!box.isEmpty) hitBoxes.add(OverlayHitBox(imgLayer.id, box))
             }
 
@@ -80,7 +81,7 @@ object ImageOverlayRenderer {
             val sticker = stickerMap[layerId]
             if (sticker != null) {
                 val eff = if (groupOpacity < 0.999f) sticker.copy(opacity = sticker.opacity * groupOpacity) else sticker
-                val box = drawStickerLayer(context, canvas, imageRect, eff)
+                val box = StickerRenderer.drawStickerLayer(context, canvas, imageRect, eff, usePreviewCache)
                 if (!box.isEmpty) hitBoxes.add(OverlayHitBox(sticker.id, box))
             }
 
@@ -210,24 +211,25 @@ object ImageOverlayRenderer {
             id = "merged_${UUID.randomUUID()}",
             customName = "Merged Overlay",
             bakedPngPath = outFile.absolutePath,
-            x = ((cropX + cropW * 0.5f) / w.toFloat()).coerceIn(0.05f, 0.95f),
-            y = ((cropY + cropH * 0.5f) / h.toFloat()).coerceIn(0.05f, 0.95f),
-            widthRatio = (cropW / shortSide).coerceIn(0.08f, 1.5f),
-            heightRatio = (cropH / shortSide).coerceIn(0.08f, 1.5f)
+            x = ((cropX + cropW * 0.5f) / w.toFloat()).coerceIn(0.001f, 0.999f),
+            y = ((cropY + cropH * 0.5f) / h.toFloat()).coerceIn(0.001f, 0.999f),
+            widthRatio = (cropW / shortSide).coerceIn(0.005f, 4.0f),
+            heightRatio = (cropH / shortSide).coerceIn(0.005f, 4.0f)
         )
     }
 
     private fun drawMergedLayer(
         canvas: Canvas,
         imageRect: RectF,
-        layer: MergedOverlayLayer
+        layer: MergedOverlayLayer,
+        usePreviewCache: Boolean
     ): RectF {
-        val cached = decodeCachedBitmap(layer.bakedPngPath) ?: return RectF()
+        val cached = decodeCachedBitmap(layer.bakedPngPath, usePreviewCache) ?: return RectF()
         val shortSide = min(imageRect.width(), imageRect.height())
         val cx = imageRect.left + layer.x * imageRect.width()
         val cy = imageRect.top + layer.y * imageRect.height()
-        val drawW = (layer.widthRatio * shortSide).coerceAtLeast(16f)
-        val drawH = (layer.heightRatio * shortSide).coerceAtLeast(16f)
+        val drawW = (layer.widthRatio * shortSide).coerceAtLeast(8f)
+        val drawH = (layer.heightRatio * shortSide).coerceAtLeast(8f)
         val dst = RectF(cx - drawW * 0.5f, cy - drawH * 0.5f, cx + drawW * 0.5f, cy + drawH * 0.5f)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -243,14 +245,15 @@ object ImageOverlayRenderer {
     private fun drawImageOverlayLayer(
         canvas: Canvas,
         imageRect: RectF,
-        layer: ImageOverlayLayer
+        layer: ImageOverlayLayer,
+        usePreviewCache: Boolean
     ): RectF {
-        val cached = decodeCachedBitmap(layer.cachedImagePath) ?: return RectF()
+        val cached = decodeCachedBitmap(layer.cachedImagePath, usePreviewCache) ?: return RectF()
         val shortSide = min(imageRect.width(), imageRect.height())
         val cx = imageRect.left + layer.x * imageRect.width()
         val cy = imageRect.top + layer.y * imageRect.height()
-        val drawW = (layer.widthRatio * shortSide).coerceAtLeast(16f)
-        val drawH = (layer.heightRatio * shortSide).coerceAtLeast(16f)
+        val drawW = (layer.widthRatio * shortSide).coerceAtLeast(8f)
+        val drawH = (layer.heightRatio * shortSide).coerceAtLeast(8f)
         val dst = RectF(cx - drawW * 0.5f, cy - drawH * 0.5f, cx + drawW * 0.5f, cy + drawH * 0.5f)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -263,9 +266,11 @@ object ImageOverlayRenderer {
         return dst
     }
 
-    private fun decodeCachedBitmap(path: String): Bitmap? {
+    private fun decodeCachedBitmap(path: String, usePreviewCache: Boolean): Bitmap? {
         if (path.isBlank()) return null
-        bitmapLayerCache.get(path)?.takeIf { !it.isRecycled }?.let { return it }
+        if (usePreviewCache) {
+            bitmapLayerCache.get(path)?.takeIf { !it.isRecycled }?.let { return it }
+        }
         val file = File(path)
         if (!file.exists()) return null
 
@@ -273,8 +278,9 @@ object ImageOverlayRenderer {
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
+        val maxSideCap = if (usePreviewCache) 2048 else 4096
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / sample > 1600) {
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxSideCap) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
@@ -282,39 +288,10 @@ object ImageOverlayRenderer {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         return runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull()?.also {
-            bitmapLayerCache.put(path, it)
+            if (usePreviewCache) {
+                bitmapLayerCache.put(path, it)
+            }
         }
     }
 
-    private fun drawStickerLayer(
-        context: Context,
-        canvas: Canvas,
-        imageRect: RectF,
-        layer: StickerOverlayLayer
-    ): RectF {
-        val shortSide = min(imageRect.width(), imageRect.height())
-        val cx = imageRect.left + layer.x * imageRect.width()
-        val cy = imageRect.top + layer.y * imageRect.height()
-        val drawW = ((if (layer.widthRatio > 0.01f) layer.widthRatio else layer.scale) * shortSide).coerceAtLeast(16f)
-        val drawH = ((if (layer.heightRatio > 0.01f) layer.heightRatio else layer.scale) * shortSide).coerceAtLeast(16f)
-        val halfW = drawW / 2f
-        val halfH = drawH / 2f
-
-        val drawable = ContextCompat.getDrawable(context, layer.drawableRes)?.mutate()
-        if (drawable != null) {
-            drawable.alpha = (layer.opacity.coerceIn(0f, 1f) * 255f).roundToInt()
-            canvas.save()
-            canvas.rotate(layer.rotationDegrees, cx, cy)
-            drawable.setBounds(
-                (cx - halfW).roundToInt(),
-                (cy - halfH).roundToInt(),
-                (cx + halfW).roundToInt(),
-                (cy + halfH).roundToInt()
-            )
-            drawable.draw(canvas)
-            canvas.restore()
-        }
-
-        return RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-    }
 }

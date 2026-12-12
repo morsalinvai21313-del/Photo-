@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.StickerAsset
+import com.example.data.StickerLibraryRepository
 import com.example.engine.ColorStudioManager
 import com.example.engine.EditorHistoryManager
 import com.example.engine.EditorSessionManager
@@ -46,8 +47,11 @@ import com.example.model.LayerGroup
 import com.example.model.LayerLockMode
 import com.example.model.MergedOverlayLayer
 import com.example.model.NormalizedRect
+import com.example.model.ShapeEmbossStyle
+import com.example.model.ShapeGlowStyle
 import com.example.model.ShapeOverlayLayer
 import com.example.model.ShapeType
+import com.example.model.StickerLibraryAsset
 import com.example.model.StickerOverlayLayer
 import com.example.model.Text3DStyle
 import com.example.model.TextAlignOption
@@ -167,6 +171,7 @@ class EditorViewModel : ViewModel() {
     ) {
         ColorStudioManager.ensureLoaded(context.applicationContext)
         FontManager.ensureLoaded(context.applicationContext)
+        StickerLibraryRepository.ensureLoaded(context.applicationContext)
 
         val activeDoc = EditorSessionManager.getActiveDocument()
 
@@ -449,15 +454,21 @@ class EditorViewModel : ViewModel() {
     // --- Undo / Redo ---
 
     fun undo() {
-        if (_uiState.value.activeTool != null) {
+        val cur = _uiState.value
+        if (cur.activeTool != null && cur.activeTool != EditorToolType.LAYERS) {
             closeActiveToolPanel(commit = false)
         }
-        val prev = historyManager.undo(_uiState.value.committedSnapshot) ?: return
+        val currentCommitted = _uiState.value.committedSnapshot
+        val prev = historyManager.undo(currentCommitted) ?: return
+        panelBaselineSnapshot = prev
         EditorSessionManager.updateActiveSnapshot(prev, markDirty = prev.hasChanges())
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val validSel = state.selectedOverlayLayerId?.takeIf { prev.hasOverlayOrGroupId(it) }
+            state.copy(
                 committedSnapshot = prev,
                 workingSnapshot = prev,
+                selectedOverlayLayerId = validSel,
+                selectedLayerIds = state.selectedLayerIds.filter { prev.hasOverlayOrGroupId(it) }.toSet(),
                 canUndo = historyManager.canUndo(),
                 canRedo = historyManager.canRedo(),
                 isExportedClean = !prev.hasChanges()
@@ -467,15 +478,21 @@ class EditorViewModel : ViewModel() {
     }
 
     fun redo() {
-        if (_uiState.value.activeTool != null) {
+        val cur = _uiState.value
+        if (cur.activeTool != null && cur.activeTool != EditorToolType.LAYERS) {
             closeActiveToolPanel(commit = false)
         }
-        val next = historyManager.redo(_uiState.value.committedSnapshot) ?: return
+        val currentCommitted = _uiState.value.committedSnapshot
+        val next = historyManager.redo(currentCommitted) ?: return
+        panelBaselineSnapshot = next
         EditorSessionManager.updateActiveSnapshot(next, markDirty = true)
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val validSel = state.selectedOverlayLayerId?.takeIf { next.hasOverlayOrGroupId(it) }
+            state.copy(
                 committedSnapshot = next,
                 workingSnapshot = next,
+                selectedOverlayLayerId = validSel,
+                selectedLayerIds = state.selectedLayerIds.filter { next.hasOverlayOrGroupId(it) }.toSet(),
                 canUndo = historyManager.canUndo(),
                 canRedo = historyManager.canRedo(),
                 isExportedClean = false
@@ -943,14 +960,55 @@ class EditorViewModel : ViewModel() {
         _uiState.update { it.copy(studioRefreshTick = it.studioRefreshTick + 1) }
     }
 
-    // --- Stickers ---
+    // --- Sticker Studio ---
 
     fun addSticker(asset: StickerAsset) {
+        val offsetIndex = _uiState.value.workingSnapshot.stickerLayers.size % 4
         val newLayer = StickerOverlayLayer(
             id = "sticker_${UUID.randomUUID()}",
             drawableRes = asset.drawableRes,
-            labelRes = asset.labelRes
+            labelRes = asset.labelRes,
+            x = (0.5f + (offsetIndex - 1) * 0.04f).coerceIn(0.15f, 0.85f),
+            y = (0.5f + (offsetIndex - 1) * 0.04f).coerceIn(0.15f, 0.85f)
         )
+        insertStickerLayer(newLayer)
+    }
+
+    fun addStickerLibraryAsset(context: Context, asset: StickerLibraryAsset) {
+        StickerLibraryRepository.recordUsage(context, asset.id)
+        val baseSize = 0.24f
+        val aspect = if (asset.heightPx > 0) {
+            (asset.widthPx.toFloat() / asset.heightPx.toFloat()).coerceIn(0.35f, 2.8f)
+        } else 1f
+        val wRatio: Float
+        val hRatio: Float
+        if (aspect >= 1f) {
+            wRatio = baseSize
+            hRatio = (baseSize / aspect).coerceIn(0.08f, 0.45f)
+        } else {
+            hRatio = baseSize
+            wRatio = (baseSize * aspect).coerceIn(0.08f, 0.45f)
+        }
+        val offsetIndex = _uiState.value.workingSnapshot.stickerLayers.size % 4
+        val newLayer = StickerOverlayLayer(
+            id = "sticker_${UUID.randomUUID()}",
+            customName = asset.name,
+            assetId = asset.id,
+            assetPath = asset.filePath,
+            assetFormat = asset.format,
+            drawableRes = asset.drawableRes,
+            labelRes = 0,
+            x = (0.5f + (offsetIndex - 1) * 0.04f).coerceIn(0.15f, 0.85f),
+            y = (0.5f + (offsetIndex - 1) * 0.04f).coerceIn(0.15f, 0.85f),
+            scale = baseSize,
+            widthRatio = wRatio,
+            heightRatio = hRatio
+        )
+        insertStickerLayer(newLayer)
+        bumpStudioRefresh()
+    }
+
+    private fun insertStickerLayer(newLayer: StickerOverlayLayer) {
         _uiState.update { state ->
             val nextStickers = state.workingSnapshot.stickerLayers + newLayer
             val nextOrder = state.workingSnapshot.effectiveOverlayOrder() + newLayer.id
@@ -964,12 +1022,43 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun duplicateSelectedSticker() {
+        val src = _uiState.value.selectedStickerLayer() ?: return
+        val copyLayer = src.copy(
+            id = "sticker_${UUID.randomUUID()}",
+            x = (src.x + 0.05f).coerceIn(0.1f, 0.9f),
+            y = (src.y + 0.05f).coerceIn(0.1f, 0.9f),
+            isLocked = false,
+            lockMode = LayerLockMode.NONE
+        )
+        insertStickerLayer(copyLayer)
+    }
+
+    fun updateSelectedSticker(transform: (StickerOverlayLayer) -> StickerOverlayLayer) {
+        val targetId = _uiState.value.selectedOverlayLayerId ?: return
+        _uiState.update { state ->
+            if (state.workingSnapshot.getOverlayLockMode(targetId).blocksEdit()) return@update state
+            val nextStickers = state.workingSnapshot.stickerLayers.map {
+                if (it.id == targetId) transform(it) else it
+            }
+            state.copy(workingSnapshot = state.workingSnapshot.copy(stickerLayers = nextStickers))
+        }
+    }
+
     fun updateSelectedStickerScale(percent: Float) {
         val targetId = _uiState.value.selectedOverlayLayerId ?: return
-        val scale = (percent / 100f).coerceIn(0.08f, 0.60f)
+        val nextScale = (percent / 100f).coerceIn(0.06f, 0.85f)
         _uiState.update { state ->
-            val nextStickers = state.workingSnapshot.stickerLayers.map {
-                if (it.id == targetId && !it.isLocked) it.copy(scale = scale) else it
+            if (state.workingSnapshot.getOverlayLockMode(targetId).blocksTransform()) return@update state
+            val nextStickers = state.workingSnapshot.stickerLayers.map { st ->
+                if (st.id == targetId) {
+                    val ratio = (nextScale / st.scale.coerceAtLeast(0.05f))
+                    st.copy(
+                        scale = nextScale,
+                        widthRatio = (st.widthRatio * ratio).coerceIn(0.06f, 0.90f),
+                        heightRatio = (st.heightRatio * ratio).coerceIn(0.06f, 0.90f)
+                    )
+                } else st
             }
             state.copy(workingSnapshot = state.workingSnapshot.copy(stickerLayers = nextStickers))
         }
@@ -979,12 +1068,70 @@ class EditorViewModel : ViewModel() {
         val targetId = _uiState.value.selectedOverlayLayerId ?: return
         val clamped = degrees.coerceIn(-180f, 180f)
         _uiState.update { state ->
+            if (state.workingSnapshot.getOverlayLockMode(targetId).blocksTransform()) return@update state
             val nextStickers = state.workingSnapshot.stickerLayers.map {
-                if (it.id == targetId && !it.isLocked) it.copy(rotationDegrees = clamped) else it
+                if (it.id == targetId) it.copy(rotationDegrees = clamped) else it
             }
             state.copy(workingSnapshot = state.workingSnapshot.copy(stickerLayers = nextStickers))
         }
     }
+
+    fun updateSelectedStickerOpacity(percent: Float) {
+        val clamped = (percent / 100f).coerceIn(0.05f, 1f)
+        updateSelectedSticker { it.copy(opacity = clamped) }
+    }
+
+    fun toggleSelectedStickerFlipH() {
+        updateSelectedSticker { it.copy(flipHorizontal = !it.flipHorizontal) }
+    }
+
+    fun toggleSelectedStickerFlipV() {
+        updateSelectedSticker { it.copy(flipVertical = !it.flipVertical) }
+    }
+
+    fun toggleSelectedStickerLock() {
+        val targetId = _uiState.value.selectedOverlayLayerId ?: return
+        _uiState.update { state ->
+            val current = state.workingSnapshot.getOverlayLockMode(targetId)
+            val nextMode = if (current.isLocked()) LayerLockMode.NONE else LayerLockMode.ALL
+            val nextSnap = LayerOperationsManager.setLockMode(state.workingSnapshot, targetId, nextMode)
+            state.copy(workingSnapshot = nextSnap)
+        }
+    }
+
+    fun moveSelectedStickerZOrder(action: LayerZOrderAction) {
+        val targetId = _uiState.value.selectedOverlayLayerId ?: return
+        _uiState.update { state ->
+            val nextSnap = LayerOperationsManager.moveZOrder(state.workingSnapshot, targetId, action)
+            state.copy(workingSnapshot = nextSnap)
+        }
+    }
+
+    fun centerSelectedSticker() {
+        val targetId = _uiState.value.selectedOverlayLayerId ?: return
+        _uiState.update { state ->
+            if (state.workingSnapshot.getOverlayLockMode(targetId).blocksMove()) return@update state
+            val nextStickers = state.workingSnapshot.stickerLayers.map {
+                if (it.id == targetId) it.copy(x = 0.5f, y = 0.5f) else it
+            }
+            state.copy(workingSnapshot = state.workingSnapshot.copy(stickerLayers = nextStickers))
+        }
+    }
+
+    fun updateSelectedStickerShadow(transform: (TextShadowStyle) -> TextShadowStyle) =
+        updateSelectedSticker { it.copy(shadow = transform(it.shadow)) }
+
+    fun updateSelectedStickerGlow(transform: (ShapeGlowStyle) -> ShapeGlowStyle) =
+        updateSelectedSticker { it.copy(glow = transform(it.glow)) }
+
+    fun updateSelectedStickerOutline(transform: (TextOutlineStyle) -> TextOutlineStyle) =
+        updateSelectedSticker { it.copy(outline = transform(it.outline)) }
+
+    fun updateSelectedStickerEmboss(transform: (ShapeEmbossStyle) -> ShapeEmbossStyle) =
+        updateSelectedSticker { it.copy(emboss = transform(it.emboss)) }
+
+    fun updateSelectedSticker3D(transform: (Text3DStyle) -> Text3DStyle) =
+        updateSelectedSticker { it.copy(extrusion3d = transform(it.extrusion3d)) }
 
     fun deleteSelectedSticker() {
         val targetId = _uiState.value.selectedOverlayLayerId ?: return
@@ -1071,6 +1218,13 @@ class EditorViewModel : ViewModel() {
         val id = _uiState.value.selectedTransformTargetId() ?: return
         _uiState.update { state ->
             state.copy(workingSnapshot = ObjectTransformManager.setObjectRotation(state.workingSnapshot, id, degrees, isDelta))
+        }
+    }
+
+    fun setTransformOpacity(opacity: Float) {
+        val id = _uiState.value.selectedTransformTargetId() ?: return
+        _uiState.update { state ->
+            state.copy(workingSnapshot = ObjectTransformManager.setObjectOpacity(state.workingSnapshot, id, opacity))
         }
     }
 
@@ -1190,13 +1344,42 @@ class EditorViewModel : ViewModel() {
         scheduleRender(immediate = false)
     }
 
-    // --- Enhanced Phase 05 Layers System ---
+    // --- Enhanced Phase 05 / 05.1 Layers System ---
+
+    private fun commitLayerSnapshot(
+        nextSnap: EditorSnapshot,
+        selectedOverlayId: String? = _uiState.value.selectedOverlayLayerId,
+        selectedLayerIds: Set<String> = _uiState.value.selectedLayerIds,
+        needsBitmapRender: Boolean = false
+    ) {
+        val base = _uiState.value.committedSnapshot
+        if (nextSnap != base) {
+            historyManager.recordState(base, nextSnap)
+            EditorSessionManager.updateActiveSnapshot(nextSnap, markDirty = nextSnap.hasChanges())
+        }
+        panelBaselineSnapshot = nextSnap
+        _uiState.update { state ->
+            state.copy(
+                workingSnapshot = nextSnap,
+                committedSnapshot = nextSnap,
+                selectedOverlayLayerId = selectedOverlayId,
+                selectedLayerIds = selectedLayerIds,
+                canUndo = historyManager.canUndo(),
+                canRedo = historyManager.canRedo(),
+                isExportedClean = if (nextSnap != base) false else state.isExportedClean
+            )
+        }
+        if (needsBitmapRender) {
+            scheduleRender(immediate = true)
+        }
+    }
 
     fun selectLayerFromPanel(item: EditorLayerItem) {
         _uiState.update { it.copy(selectedOverlayLayerId = item.id, rangeAnchorLayerId = item.id) }
     }
 
     fun toggleLayerMultiSelect(layerId: String) {
+        if (layerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID || layerId == EditorLayerItem.LAYER_BACKGROUND_ID) return
         _uiState.update { state ->
             val next = state.selectedLayerIds.toMutableSet()
             if (layerId in next) next.remove(layerId) else next.add(layerId)
@@ -1212,6 +1395,13 @@ class EditorViewModel : ViewModel() {
         _uiState.update { state ->
             val allIds = state.workingSnapshot.effectiveOverlayOrder().toSet()
             state.copy(selectedLayerIds = allIds)
+        }
+    }
+
+    fun selectVisibleOverlayLayers() {
+        _uiState.update { state ->
+            val visibleIds = LayerOperationsManager.findVisibleOverlayIds(state.workingSnapshot)
+            state.copy(selectedLayerIds = visibleIds)
         }
     }
 
@@ -1241,48 +1431,64 @@ class EditorViewModel : ViewModel() {
             val cached = ImageLoaderHelper.cacheBackgroundUri(context.applicationContext, uri)
             cached.onSuccess { path ->
                 val newId = "img_${UUID.randomUUID()}"
-                val count = _uiState.value.workingSnapshot.imageOverlays.size + 1
+                val snap = _uiState.value.workingSnapshot
+                val count = snap.imageOverlays.size + 1
                 val newLayer = ImageOverlayLayer(
                     id = newId,
                     customName = "Image Layer $count",
                     cachedImagePath = path
                 )
-                _uiState.update { state ->
-                    val nextImgs = state.workingSnapshot.imageOverlays + newLayer
-                    val nextOrder = state.workingSnapshot.effectiveOverlayOrder() + newId
-                    state.copy(
-                        selectedOverlayLayerId = newId,
-                        workingSnapshot = state.workingSnapshot.copy(
-                            imageOverlays = nextImgs,
-                            overlayOrder = nextOrder
-                        )
-                    )
-                }
+                val nextSnap = snap.copy(
+                    imageOverlays = snap.imageOverlays + newLayer,
+                    overlayOrder = snap.effectiveOverlayOrder() + newId
+                )
+                commitLayerSnapshot(
+                    nextSnap = nextSnap,
+                    selectedOverlayId = newId
+                )
             }
         }
     }
 
     fun toggleLayerVisibility(item: EditorLayerItem) {
         val needsBitmapRerender = item is EditorLayerItem.ImageLayer || item is EditorLayerItem.BackgroundLayer
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.toggleVisibility(state.workingSnapshot, item.id))
-        }
-        if (needsBitmapRerender) {
-            scheduleRender(immediate = true)
-        }
+        val nextSnap = LayerOperationsManager.toggleVisibility(_uiState.value.workingSnapshot, item.id)
+        commitLayerSnapshot(nextSnap = nextSnap, needsBitmapRender = needsBitmapRerender)
+    }
+
+    fun batchSetSelectedVisibility(visible: Boolean) {
+        val state = _uiState.value
+        if (state.selectedLayerIds.isEmpty()) return
+        val nextSnap = LayerOperationsManager.batchSetVisibility(state.workingSnapshot, state.selectedLayerIds, visible)
+        commitLayerSnapshot(nextSnap = nextSnap)
     }
 
     fun toggleLayerLock(item: EditorLayerItem) {
-        _uiState.update { state ->
-            val currentMode = state.workingSnapshot.getOverlayLockMode(item.id)
-            val nextMode = if (currentMode.isLocked()) LayerLockMode.NONE else LayerLockMode.ALL
-            state.copy(workingSnapshot = LayerOperationsManager.setLockMode(state.workingSnapshot, item.id, nextMode))
-        }
+        val snap = _uiState.value.workingSnapshot
+        val currentMode = snap.getOverlayLockMode(item.id)
+        val nextMode = if (currentMode.isLocked()) LayerLockMode.NONE else LayerLockMode.ALL
+        val nextSnap = LayerOperationsManager.setLockMode(snap, item.id, nextMode)
+        commitLayerSnapshot(nextSnap = nextSnap)
     }
 
     fun setLayerLockMode(layerId: String, mode: LayerLockMode) {
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.setLockMode(state.workingSnapshot, layerId, mode))
+        val nextSnap = LayerOperationsManager.setLockMode(_uiState.value.workingSnapshot, layerId, mode)
+        commitLayerSnapshot(nextSnap = nextSnap)
+    }
+
+    fun batchSetSelectedLockMode(mode: LayerLockMode) {
+        val state = _uiState.value
+        if (state.selectedLayerIds.isEmpty()) return
+        val nextSnap = LayerOperationsManager.batchSetLockMode(state.workingSnapshot, state.selectedLayerIds, mode)
+        commitLayerSnapshot(nextSnap = nextSnap)
+    }
+
+    fun setLayerOpacity(layerId: String, opacity: Float, commitHistory: Boolean = true) {
+        val nextSnap = ObjectTransformManager.setObjectOpacity(_uiState.value.workingSnapshot, layerId, opacity)
+        if (commitHistory) {
+            commitLayerSnapshot(nextSnap = nextSnap)
+        } else {
+            _uiState.update { it.copy(workingSnapshot = nextSnap) }
         }
     }
 
@@ -1291,9 +1497,8 @@ class EditorViewModel : ViewModel() {
     }
 
     fun renameLayerById(layerId: String, newName: String) {
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.renameLayer(state.workingSnapshot, layerId, newName))
-        }
+        val nextSnap = LayerOperationsManager.renameLayer(_uiState.value.workingSnapshot, layerId, newName)
+        commitLayerSnapshot(nextSnap = nextSnap)
     }
 
     fun duplicateLayer(item: EditorLayerItem) {
@@ -1301,46 +1506,36 @@ class EditorViewModel : ViewModel() {
     }
 
     fun duplicateLayerById(layerId: String) {
-        _uiState.update { state ->
-            val (nextSnap, newId) = LayerOperationsManager.duplicateById(state.workingSnapshot, layerId)
-            state.copy(
-                selectedOverlayLayerId = newId ?: state.selectedOverlayLayerId,
-                workingSnapshot = nextSnap
-            )
-        }
+        val state = _uiState.value
+        val (nextSnap, newId) = LayerOperationsManager.duplicateById(state.workingSnapshot, layerId)
+        commitLayerSnapshot(
+            nextSnap = nextSnap,
+            selectedOverlayId = newId ?: state.selectedOverlayLayerId
+        )
     }
 
     fun groupSelectedLayers(groupName: String? = null) {
-        _uiState.update { state ->
-            val ids = if (state.selectedLayerIds.size >= 2) {
-                state.selectedLayerIds
-            } else {
-                return@update state
-            }
-            val label = groupName?.takeIf { it.isNotBlank() } ?: "Group ${state.workingSnapshot.groups.size + 1}"
-            val (nextSnap, groupId) = LayerOperationsManager.groupSelectedLayers(state.workingSnapshot, ids, label)
-            if (groupId == null) return@update state
-            state.copy(
-                selectedOverlayLayerId = groupId,
-                selectedLayerIds = emptySet(),
-                workingSnapshot = nextSnap
-            )
-        }
+        val state = _uiState.value
+        val ids = if (state.selectedLayerIds.size >= 2) state.selectedLayerIds else return
+        val label = groupName?.takeIf { it.isNotBlank() } ?: "Group ${state.workingSnapshot.groups.size + 1}"
+        val (nextSnap, groupId) = LayerOperationsManager.groupSelectedLayers(state.workingSnapshot, ids, label)
+        if (groupId == null) return
+        commitLayerSnapshot(
+            nextSnap = nextSnap,
+            selectedOverlayId = groupId,
+            selectedLayerIds = emptySet()
+        )
     }
 
     fun ungroupLayer(groupId: String) {
-        _uiState.update { state ->
-            state.copy(
-                workingSnapshot = LayerOperationsManager.ungroup(state.workingSnapshot, groupId),
-                selectedLayerIds = emptySet()
-            )
-        }
+        val nextSnap = LayerOperationsManager.ungroup(_uiState.value.workingSnapshot, groupId)
+        commitLayerSnapshot(nextSnap = nextSnap, selectedLayerIds = emptySet())
     }
 
     fun toggleGroupCollapsed(groupId: String) {
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.toggleGroupCollapsed(state.workingSnapshot, groupId))
-        }
+        val nextSnap = LayerOperationsManager.toggleGroupCollapsed(_uiState.value.workingSnapshot, groupId)
+        _uiState.update { it.copy(workingSnapshot = nextSnap, committedSnapshot = nextSnap) }
+        panelBaselineSnapshot = nextSnap
     }
 
     fun moveLayerOrder(layerId: String, moveUpInList: Boolean) {
@@ -1349,15 +1544,13 @@ class EditorViewModel : ViewModel() {
     }
 
     fun moveLayerZOrder(layerId: String, action: LayerZOrderAction) {
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.moveZOrder(state.workingSnapshot, layerId, action))
-        }
+        val nextSnap = LayerOperationsManager.moveZOrder(_uiState.value.workingSnapshot, layerId, action)
+        commitLayerSnapshot(nextSnap = nextSnap)
     }
 
     fun reorderLayersFromPanel(topDownOverlayIds: List<String>) {
-        _uiState.update { state ->
-            state.copy(workingSnapshot = LayerOperationsManager.reorderFromTopDownUiList(state.workingSnapshot, topDownOverlayIds))
-        }
+        val nextSnap = LayerOperationsManager.reorderFromTopDownUiList(_uiState.value.workingSnapshot, topDownOverlayIds)
+        commitLayerSnapshot(nextSnap = nextSnap)
     }
 
     fun deleteLayer(item: EditorLayerItem) {
@@ -1365,38 +1558,49 @@ class EditorViewModel : ViewModel() {
     }
 
     fun deleteLayerById(layerId: String) {
+        val state = _uiState.value
         val needsBitmapRerender = layerId == EditorLayerItem.LAYER_BACKGROUND_ID
-        _uiState.update { state ->
-            val nextSnap = LayerOperationsManager.deleteByIds(state.workingSnapshot, setOf(layerId))
-            val nextSel = if (state.selectedOverlayLayerId == layerId) null else state.selectedOverlayLayerId
-            state.copy(
-                workingSnapshot = nextSnap,
-                selectedOverlayLayerId = nextSel,
-                selectedLayerIds = state.selectedLayerIds - layerId
-            )
-        }
-        if (needsBitmapRerender) {
-            scheduleRender(immediate = true)
-        }
+        val nextSnap = LayerOperationsManager.deleteByIds(state.workingSnapshot, setOf(layerId))
+        val nextSel = if (state.selectedOverlayLayerId == layerId) null else state.selectedOverlayLayerId
+        commitLayerSnapshot(
+            nextSnap = nextSnap,
+            selectedOverlayId = nextSel,
+            selectedLayerIds = state.selectedLayerIds - layerId,
+            needsBitmapRender = needsBitmapRerender
+        )
     }
 
-    fun mergeTargetIdsForUi(): Set<String> {
+    fun analyzeMergeSelected(): LayerOperationsManager.MergeSelectionAnalysis {
         val state = _uiState.value
-        val snap = state.workingSnapshot
-        val expandedSelected = LayerOperationsManager.expandToOverlayIds(snap, state.selectedLayerIds)
-        return if (expandedSelected.size >= 2) {
-            expandedSelected
-        } else {
-            snap.effectiveOverlayOrder().filter { snap.isOverlayVisibleInHierarchy(it) }.toSet()
-        }
+        return LayerOperationsManager.analyzeMergeSelection(state.workingSnapshot, state.selectedLayerIds)
     }
 
-    fun mergeSelectedOrVisibleOverlays(context: Context) {
+    fun analyzeMergeVisible(): LayerOperationsManager.MergeSelectionAnalysis {
+        val state = _uiState.value
+        val visibleIds = LayerOperationsManager.findVisibleOverlayIds(state.workingSnapshot)
+        return LayerOperationsManager.analyzeMergeSelection(state.workingSnapshot, visibleIds)
+    }
+
+    fun computeMergeDownIds(): Set<String>? {
+        val state = _uiState.value
+        val activeId = state.selectedOverlayLayerId ?: state.selectedLayerIds.singleOrNull()
+        return LayerOperationsManager.computeMergeDownPair(state.workingSnapshot, activeId)
+    }
+
+    fun executeMergeLayers(
+        context: Context,
+        targetIds: Set<String>,
+        includeHidden: Boolean,
+        customMergedName: String? = null,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
         val state = _uiState.value
         val snap = state.workingSnapshot
-        val targetIds = mergeTargetIdsForUi()
-        if (targetIds.size < 2) return
-        val renderedBmp = state.renderedBitmap ?: state.originalPreviewBitmap ?: return
+        val renderedBmp = state.renderedBitmap ?: state.originalPreviewBitmap
+        if (targetIds.size < 2 || renderedBmp == null) {
+            onComplete?.invoke(false)
+            return
+        }
 
         viewModelScope.launch {
             val nextSnap = withContext(Dispatchers.Default) {
@@ -1405,18 +1609,63 @@ class EditorViewModel : ViewModel() {
                     snapshot = snap,
                     selectedIds = targetIds,
                     canvasWidth = renderedBmp.width,
-                    canvasHeight = renderedBmp.height
-                )
-            } ?: return@launch
-
-            val newMergedId = nextSnap.mergedLayers.lastOrNull()?.id
-            _uiState.update { cur ->
-                cur.copy(
-                    selectedOverlayLayerId = newMergedId ?: cur.selectedOverlayLayerId,
-                    selectedLayerIds = emptySet(),
-                    workingSnapshot = nextSnap
+                    canvasHeight = renderedBmp.height,
+                    includeHiddenSelected = includeHidden,
+                    customMergedName = customMergedName
                 )
             }
+            if (nextSnap == null) {
+                onComplete?.invoke(false)
+                return@launch
+            }
+            val newMergedId = nextSnap.mergedLayers.lastOrNull()?.id
+            commitLayerSnapshot(
+                nextSnap = nextSnap,
+                selectedOverlayId = newMergedId ?: state.selectedOverlayLayerId,
+                selectedLayerIds = emptySet()
+            )
+            onComplete?.invoke(true)
+        }
+    }
+
+    fun executeFlattenImage(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
+        val state = _uiState.value
+        if (!state.hasImage) {
+            onComplete?.invoke(false)
+            return
+        }
+        val appCtx = context.applicationContext
+        val snap = state.workingSnapshot
+        val previewFallback = state.originalPreviewBitmap
+
+        viewModelScope.launch {
+            val flattenedSnap = withContext(Dispatchers.IO) {
+                val fullRes = ImageLoaderHelper.loadFullResolution(
+                    context = appCtx,
+                    uri = sourceUri,
+                    drawableRes = sourceDrawableRes,
+                    cachedFilePath = cachedSourceFilePath
+                ).getOrNull()
+                val sourceForFlatten = fullRes ?: previewFallback ?: return@withContext null
+                try {
+                    LayerOperationsManager.flattenProjectSnapshot(appCtx, snap, sourceForFlatten)
+                } finally {
+                    if (fullRes != null && !fullRes.isRecycled) {
+                        fullRes.recycle()
+                    }
+                }
+            }
+            if (flattenedSnap == null) {
+                onComplete?.invoke(false)
+                return@launch
+            }
+            commitLayerSnapshot(
+                nextSnap = flattenedSnap,
+                selectedOverlayId = EditorLayerItem.LAYER_MAIN_IMAGE_ID,
+                selectedLayerIds = emptySet(),
+                needsBitmapRender = true
+            )
+            onComplete?.invoke(true)
         }
     }
 

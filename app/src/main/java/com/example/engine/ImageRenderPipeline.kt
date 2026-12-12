@@ -24,10 +24,18 @@ object ImageRenderPipeline {
         context: Context? = null,
         includeOverlays: Boolean = false
     ): Bitmap {
+        val flattenedBase = snapshot.flattenedImagePath?.let { path ->
+            decodeFlattenedBase(path, maxTargetSide = max(source.width, source.height).coerceAtLeast(1080))
+        }
+        val activeSource = flattenedBase ?: source
+
         val transformed = if (includeCrop) {
-            ImageTransformManager.applyTransform(source, snapshot.transform)
+            ImageTransformManager.applyTransform(activeSource, snapshot.transform)
         } else {
-            ImageTransformManager.applyOrientation(source, snapshot.transform)
+            ImageTransformManager.applyOrientation(activeSource, snapshot.transform)
+        }
+        if (flattenedBase != null && transformed !== flattenedBase && !flattenedBase.isRecycled) {
+            flattenedBase.recycle()
         }
 
         val filterMatrix = ImageFilterManager.buildFilterColorMatrix(snapshot.filter)
@@ -166,5 +174,23 @@ object ImageRenderPipeline {
         val dst = RectF(left, top, left + scaledW, top + scaledH)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(bmp, src, dst, paint)
+    }
+
+    private fun decodeFlattenedBase(path: String, maxTargetSide: Int): Bitmap? {
+        val file = java.io.File(path)
+        if (!file.exists()) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val cap = maxTargetSide.coerceIn(720, 4096)
+        while (max(bounds.outWidth, bounds.outHeight) / sample > cap) {
+            sample *= 2
+        }
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return runCatching { android.graphics.BitmapFactory.decodeFile(path, opts) }.getOrNull()
     }
 }

@@ -173,16 +173,26 @@ data class EffectsState(
 data class StickerOverlayLayer(
     val id: String,
     val customName: String? = null,
-    @DrawableRes val drawableRes: Int,
-    @StringRes val labelRes: Int,
+    val assetId: String? = null,
+    val assetPath: String? = null,
+    val assetFormat: StickerFormat = StickerFormat.VECTOR_DRAWABLE,
+    @DrawableRes val drawableRes: Int = 0,
+    @StringRes val labelRes: Int = 0,
     val x: Float = 0.5f,
     val y: Float = 0.5f,
     val scale: Float = 0.22f,
     val widthRatio: Float = scale,
     val heightRatio: Float = scale,
     val rotationDegrees: Float = 0f,
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
     val opacity: Float = 1f,
     val aspectLocked: Boolean = true,
+    val shadow: TextShadowStyle = TextShadowStyle(enabled = false),
+    val glow: ShapeGlowStyle = ShapeGlowStyle(),
+    val outline: TextOutlineStyle = TextOutlineStyle(enabled = false),
+    val emboss: ShapeEmbossStyle = ShapeEmbossStyle(),
+    val extrusion3d: Text3DStyle = Text3DStyle(enabled = false),
     val isVisible: Boolean = true,
     val isLocked: Boolean = false,
     val lockMode: LayerLockMode = LayerLockMode.NONE,
@@ -253,7 +263,8 @@ sealed interface EditorLayerItem {
         val height: Int,
         override val isVisible: Boolean,
         override val lockMode: LayerLockMode = LayerLockMode.ALL,
-        override val parentGroupId: String? = null
+        override val parentGroupId: String? = null,
+        val isFlattened: Boolean = false
     ) : EditorLayerItem {
         override val isLocked: Boolean get() = lockMode.isLocked()
     }
@@ -351,7 +362,8 @@ data class EditorSnapshot(
     val mergedLayers: List<MergedOverlayLayer> = emptyList(),
     val groups: List<LayerGroup> = emptyList(),
     val overlayOrder: List<String> = emptyList(),
-    val snappingEnabled: Boolean = true
+    val snappingEnabled: Boolean = true,
+    val flattenedImagePath: String? = null
 ) {
     fun hasOverlays(): Boolean =
         textLayers.isNotEmpty() ||
@@ -361,7 +373,8 @@ data class EditorSnapshot(
             mergedLayers.isNotEmpty()
 
     fun hasChanges(): Boolean =
-        !transform.isDefault() ||
+        flattenedImagePath != null ||
+            !transform.isDefault() ||
             !adjustments.isDefault() ||
             !filter.isDefault() ||
             !effects.isDefault() ||
@@ -375,6 +388,18 @@ data class EditorSnapshot(
     fun findImageOverlay(id: String?): ImageOverlayLayer? = imageOverlays.firstOrNull { it.id == id }
     fun findMergedLayer(id: String?): MergedOverlayLayer? = mergedLayers.firstOrNull { it.id == id }
     fun findGroup(id: String?): LayerGroup? = groups.firstOrNull { it.id == id }
+
+    fun hasOverlayOrGroupId(id: String?): Boolean {
+        if (id == null) return false
+        return id == EditorLayerItem.LAYER_MAIN_IMAGE_ID ||
+            id == EditorLayerItem.LAYER_BACKGROUND_ID ||
+            findTextLayer(id) != null ||
+            findShapeLayer(id) != null ||
+            findStickerLayer(id) != null ||
+            findImageOverlay(id) != null ||
+            findMergedLayer(id) != null ||
+            findGroup(id) != null
+    }
 
     fun getOverlayParentGroupId(id: String?): String? {
         if (id == null) return null
@@ -474,7 +499,8 @@ data class EditorSnapshot(
                 width = width,
                 height = height,
                 isVisible = imageLayerVisible,
-                lockMode = imageLayerLockMode
+                lockMode = imageLayerLockMode,
+                isFlattened = flattenedImagePath != null
             )
         )
         if (background.mode != BackgroundMode.NONE) {

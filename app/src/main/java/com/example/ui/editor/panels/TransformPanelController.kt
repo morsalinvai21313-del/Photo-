@@ -65,6 +65,11 @@ class TransformPanelController(
                 viewModel.setTransformRotation(value, isDelta = false)
             }
         }
+        binding.sliderTransformOpacity.addOnChangeListener { _, value, fromUser ->
+            if (fromUser && !suppressCallbacks) {
+                viewModel.setTransformOpacity(value / 100f)
+            }
+        }
 
         binding.btnNudgeLeft.setOnClickListener { viewModel.nudgeSelectedTransformObject(-0.015f, 0f) }
         binding.btnNudgeRight.setOnClickListener { viewModel.nudgeSelectedTransformObject(0.015f, 0f) }
@@ -135,6 +140,12 @@ class TransformPanelController(
             binding.sliderTransformAngle.isEnabled = !info.transformBlocked
             binding.sliderTransformAngle.value = deg
             binding.tvTransformAngleVal.text = "${deg.roundToInt()}°"
+
+            val opacityPct = (ObjectTransformManager.getObjectOpacity(state.workingSnapshot, targetId) * 100f)
+                .roundToInt().coerceIn(0, 100)
+            binding.sliderTransformOpacity.isEnabled = !state.workingSnapshot.getOverlayLockMode(targetId).blocksEdit()
+            binding.sliderTransformOpacity.value = opacityPct.toFloat()
+            binding.tvTransformOpacityVal.text = "${opacityPct}%"
 
             stylePill(binding.panelAlignment.btnToggleSmartSnap, state.workingSnapshot.snappingEnabled)
             binding.panelAlignment.btnToggleSmartSnap.text = if (state.workingSnapshot.snappingEnabled) {

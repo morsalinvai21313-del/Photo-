@@ -1,6 +1,7 @@
 package com.example.ui.editor.adapters
 
 import android.annotation.SuppressLint
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -8,6 +9,7 @@ import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
+import kotlin.math.roundToInt
 import com.example.databinding.ItemLayerBinding
 import com.example.model.BackgroundMode
 import com.example.model.EditorLayerItem
@@ -178,7 +180,9 @@ class LayerAdapter(
 
             when (item) {
                 is EditorLayerItem.ImageLayer -> {
-                    binding.tvLayerTitle.setText(R.string.layers_main_image)
+                    binding.tvLayerTitle.setText(
+                        if (item.isFlattened) R.string.layers_main_flattened else R.string.layers_main_image
+                    )
                     binding.tvLayerSubtitle.text = "${item.width} × ${item.height} px$lockBadge"
                 }
                 is EditorLayerItem.BackgroundLayer -> {
@@ -218,14 +222,16 @@ class LayerAdapter(
                     binding.tvLayerSubtitle.text = "${(item.layer.widthRatio * 100).toInt()}×${(item.layer.heightRatio * 100).toInt()}%$lockBadge"
                 }
                 is EditorLayerItem.StickerLayer -> {
+                    val fallback = if (item.layer.labelRes != 0) ctx.getString(item.layer.labelRes) else "Sticker"
                     val label = item.layer.customName?.takeIf { it.isNotBlank() }
-                        ?: ctx.getString(R.string.layers_sticker_prefix, ctx.getString(item.layer.labelRes))
+                        ?: ctx.getString(R.string.layers_sticker_prefix, fallback)
                     binding.tvLayerTitle.text = label
                     binding.tvLayerSubtitle.text = "${(item.layer.scale * 100).toInt()}% • ${item.layer.rotationDegrees.toInt()}°$lockBadge"
                 }
                 is EditorLayerItem.MergedLayer -> {
                     binding.tvLayerTitle.text = ctx.getString(R.string.layers_merged_prefix, item.layer.customName)
-                    binding.tvLayerSubtitle.text = "Merged PNG$lockBadge"
+                    val opPct = (item.layer.opacity * 100f).roundToInt().coerceIn(0, 100)
+                    binding.tvLayerSubtitle.text = ctx.getString(R.string.layers_merged_opacity_pct, opPct) + lockBadge
                 }
             }
 
@@ -235,6 +241,15 @@ class LayerAdapter(
             binding.btnLayerDelete.visibility = if (canDelete) View.VISIBLE else View.GONE
 
             binding.layerItemRoot.setOnClickListener { onSelect(item) }
+            binding.layerItemRoot.setOnLongClickListener { view ->
+                if (isOverlayOrGroup) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onToggleMultiSelect(item)
+                    true
+                } else {
+                    false
+                }
+            }
             binding.btnLayerVisibility.setOnClickListener { onToggleVisibility(item) }
             binding.btnLayerLock.setOnClickListener { onToggleLock(item) }
             binding.btnLayerUp.setOnClickListener { onMoveUp(item) }

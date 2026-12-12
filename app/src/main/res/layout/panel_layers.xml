@@ -63,7 +63,7 @@
     <!-- Multi-Select, Group & Merge Action Strip -->
     <HorizontalScrollView
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="36dp"
         android:layout_marginTop="6dp"
         android:scrollbars="none">
 
@@ -76,7 +76,7 @@
             <TextView
                 android:id="@+id/btnSelectAllLayers"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_pill_dark"
                 android:gravity="center"
@@ -87,22 +87,22 @@
                 android:textSize="11sp" />
 
             <TextView
-                android:id="@+id/btnDeselectAllLayers"
+                android:id="@+id/btnSelectVisibleLayers"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_pill_dark"
                 android:gravity="center"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
-                android:text="@string/layers_deselect_all"
-                android:textColor="@color/text_secondary"
+                android:text="@string/layers_select_visible"
+                android:textColor="@color/text_primary"
                 android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnRangeSelectLayers"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_pill_dark"
                 android:gravity="center"
@@ -113,9 +113,22 @@
                 android:textSize="11sp" />
 
             <TextView
+                android:id="@+id/btnDeselectAllLayers"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/layers_clear_selection"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/btnGroupLayers"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_pill_dark"
                 android:gravity="center"
@@ -128,7 +141,7 @@
             <TextView
                 android:id="@+id/btnUngroupLayers"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_pill_dark"
                 android:gravity="center"
@@ -141,7 +154,7 @@
             <TextView
                 android:id="@+id/btnMergeOverlays"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:background="@drawable/bg_pill_dark"
                 android:fontFamily="@font/inter"
                 android:gravity="center"
@@ -152,6 +165,74 @@
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Batch Lock / Visibility Row (shown when multi-selection is active) -->
+    <HorizontalScrollView
+        android:id="@+id/batchLayerActionStrip"
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:layout_marginTop="4dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnBatchLockLayers"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/layers_batch_lock"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnBatchUnlockLayers"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/layers_batch_unlock"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnBatchHideLayers"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/layers_batch_hide"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnBatchShowLayers"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/layers_batch_show"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
         </LinearLayout>
     </HorizontalScrollView>
 

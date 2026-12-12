@@ -264,10 +264,10 @@ object ObjectTransformManager {
                 mergedLayers = snapshot.mergedLayers.map {
                     if (it.id in childSet && !snapshot.getOverlayLockMode(it.id).blocksTransform()) {
                         it.copy(
-                            x = (info.x + (it.x - info.x) * factor).coerceIn(0.03f, 0.97f),
-                            y = (info.y + (it.y - info.y) * factor).coerceIn(0.03f, 0.97f),
-                            widthRatio = (it.widthRatio * factor).coerceIn(0.06f, 1.0f),
-                            heightRatio = (it.heightRatio * factor).coerceIn(0.06f, 1.0f)
+                            x = (info.x + (it.x - info.x) * factor).coerceIn(0.01f, 0.99f),
+                            y = (info.y + (it.y - info.y) * factor).coerceIn(0.01f, 0.99f),
+                            widthRatio = (it.widthRatio * factor).coerceIn(0.01f, 4.0f),
+                            heightRatio = (it.heightRatio * factor).coerceIn(0.01f, 4.0f)
                         )
                     } else it
                 }
@@ -300,8 +300,8 @@ object ObjectTransformManager {
             mergedLayers = snapshot.mergedLayers.map {
                 if (it.id == targetId) {
                     it.copy(
-                        widthRatio = (it.widthRatio * fx).coerceIn(0.06f, 1.0f),
-                        heightRatio = (it.heightRatio * fy).coerceIn(0.06f, 1.0f)
+                        widthRatio = (it.widthRatio * fx).coerceIn(0.01f, 4.0f),
+                        heightRatio = (it.heightRatio * fy).coerceIn(0.01f, 4.0f)
                     )
                 } else it
             }
@@ -356,8 +356,8 @@ object ObjectTransformManager {
             mergedLayers = snapshot.mergedLayers.map {
                 if (it.id == targetId) {
                     it.copy(
-                        widthRatio = (it.widthRatio * targetFx).coerceIn(0.06f, 1.0f),
-                        heightRatio = (it.heightRatio * targetFy).coerceIn(0.06f, 1.0f)
+                        widthRatio = (it.widthRatio * targetFx).coerceIn(0.01f, 4.0f),
+                        heightRatio = (it.heightRatio * targetFy).coerceIn(0.01f, 4.0f)
                     )
                 } else it
             }
@@ -460,6 +460,34 @@ object ObjectTransformManager {
             stickerLayers = snapshot.stickerLayers.map { if (it.id == targetId) it.copy(aspectLocked = locked) else it },
             imageOverlays = snapshot.imageOverlays.map { if (it.id == targetId) it.copy(aspectLocked = locked) else it },
             mergedLayers = snapshot.mergedLayers.map { if (it.id == targetId) it.copy(aspectLocked = locked) else it }
+        )
+    }
+
+    fun getObjectOpacity(snapshot: EditorSnapshot, targetId: String?): Float {
+        if (targetId == null) return 1f
+        snapshot.findGroup(targetId)?.let { return it.opacity }
+        return snapshot.findTextLayer(targetId)?.opacity
+            ?: snapshot.findShapeLayer(targetId)?.opacity
+            ?: snapshot.findStickerLayer(targetId)?.opacity
+            ?: snapshot.findImageOverlay(targetId)?.opacity
+            ?: snapshot.findMergedLayer(targetId)?.opacity
+            ?: 1f
+    }
+
+    fun setObjectOpacity(snapshot: EditorSnapshot, targetId: String, opacity: Float): EditorSnapshot {
+        if (snapshot.getOverlayLockMode(targetId).blocksEdit()) return snapshot
+        val clamped = opacity.coerceIn(0f, 1f)
+        snapshot.findGroup(targetId)?.let {
+            return snapshot.copy(
+                groups = snapshot.groups.map { g -> if (g.id == targetId) g.copy(opacity = clamped) else g }
+            )
+        }
+        return snapshot.copy(
+            textLayers = snapshot.textLayers.map { if (it.id == targetId) it.copy(opacity = clamped) else it },
+            shapeLayers = snapshot.shapeLayers.map { if (it.id == targetId) it.copy(opacity = clamped) else it },
+            stickerLayers = snapshot.stickerLayers.map { if (it.id == targetId) it.copy(opacity = clamped) else it },
+            imageOverlays = snapshot.imageOverlays.map { if (it.id == targetId) it.copy(opacity = clamped) else it },
+            mergedLayers = snapshot.mergedLayers.map { if (it.id == targetId) it.copy(opacity = clamped) else it }
         )
     }
 

@@ -145,9 +145,21 @@ object ExportRenderer {
         ).getOrThrow()
 
         try {
+            val flattenedPath = snapshot.flattenedImagePath
+            val (flatW, flatH) = if (!flattenedPath.isNullOrBlank()) {
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(flattenedPath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    opts.outWidth to opts.outHeight
+                } else {
+                    fullSource.width to fullSource.height
+                }
+            } else {
+                fullSource.width to fullSource.height
+            }
             val baseDims = ImageTransformManager.computeOutputDimensions(
-                originalWidth = fullSource.width,
-                originalHeight = fullSource.height,
+                originalWidth = flatW,
+                originalHeight = flatH,
                 transform = snapshot.transform
             )
             renderFromSourceBitmap(
