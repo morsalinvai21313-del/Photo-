@@ -18,6 +18,7 @@ import com.example.engine.ObjectAlignmentManager
 import com.example.engine.ObjectTransformManager
 import com.example.engine.OverlayHitBox
 import com.example.model.EditorSnapshot
+import com.example.model.LayerBlendMode
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -185,6 +186,16 @@ class OverlayCanvasView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (imageRect.width() <= 1f || imageRect.height() <= 1f) return
+
+        val hasBlendedOverlay = snapshot.effectiveOverlayOrder().any { id ->
+            snapshot.isOverlayVisibleInHierarchy(id) &&
+                snapshot.getLayerBlendMode(id) != LayerBlendMode.NORMAL
+        }
+        if (hasBlendedOverlay) {
+            sampleSourceBitmap?.takeIf { !it.isRecycled }?.let { backdrop ->
+                canvas.drawBitmap(backdrop, null, imageRect, null)
+            }
+        }
 
         hitBoxes = ImageOverlayRenderer.drawOverlays(
             context = context,

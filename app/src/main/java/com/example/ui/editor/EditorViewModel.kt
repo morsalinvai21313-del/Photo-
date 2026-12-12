@@ -28,6 +28,7 @@ import com.example.engine.ObjectAlignmentManager
 import com.example.engine.ObjectTransformManager
 import com.example.model.AdjustmentState
 import com.example.model.AdjustmentType
+import com.example.model.AppliedEffectNode
 import com.example.model.BackgroundGradientPreset
 import com.example.model.BackgroundMode
 import com.example.model.BackgroundState
@@ -36,6 +37,8 @@ import com.example.model.EditorDocument
 import com.example.model.EditorLayerItem
 import com.example.model.EditorSnapshot
 import com.example.model.EditorToolType
+import com.example.model.EffectMaskConfig
+import com.example.model.EffectParams
 import com.example.model.EffectType
 import com.example.model.EffectsState
 import com.example.model.ExportFormat
@@ -43,8 +46,12 @@ import com.example.model.ExportResult
 import com.example.model.FilterPreset
 import com.example.model.FilterState
 import com.example.model.ImageOverlayLayer
+import com.example.model.LayerBlendMode
 import com.example.model.LayerGroup
 import com.example.model.LayerLockMode
+import com.example.model.MaskGradientMode
+import com.example.model.MaskStroke
+import com.example.model.MaskToolMode
 import com.example.model.MergedOverlayLayer
 import com.example.model.NormalizedRect
 import com.example.model.ShapeEmbossStyle
@@ -63,6 +70,10 @@ import com.example.model.TextGradientConfig
 import com.example.model.TextOutlineStyle
 import com.example.model.TextOverlayLayer
 import com.example.model.TextShadowStyle
+import com.example.model.VisualEffectCategory
+import com.example.model.VisualEffectType
+import com.example.engine.EffectHistoryManager
+import com.example.engine.EffectRenderer
 import com.example.ui.editor.adapters.FilterPreviewItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,6 +122,15 @@ data class EditorUiState(
     val workingSnapshot: EditorSnapshot = EditorSnapshot(),
     val committedSnapshot: EditorSnapshot = EditorSnapshot(),
     val filterThumbnails: List<FilterPreviewItem> = emptyList(),
+    val activeEffectNodeId: String? = null,
+    val fxTargetLayerId: String = EditorLayerItem.LAYER_MAIN_IMAGE_ID,
+    val isMaskEditing: Boolean = false,
+    val maskToolMode: MaskToolMode = MaskToolMode.BRUSH,
+    val maskBrushSize: Float = 0.08f,
+    val maskHardness: Float = 0.65f,
+    val maskFlow: Float = 0.85f,
+    val effectBrowseCategory: VisualEffectCategory? = null,
+    val effectThumbnails: Map<VisualEffectType, Bitmap> = emptyMap(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val isComparingBefore: Boolean = false,
@@ -136,6 +156,9 @@ data class EditorUiState(
     fun selectedMergedLayer(): MergedOverlayLayer? = workingSnapshot.findMergedLayer(selectedOverlayLayerId)
     fun selectedGroup(): LayerGroup? = workingSnapshot.findGroup(selectedOverlayLayerId)
 
+    fun activeEffectNode(): AppliedEffectNode? =
+        workingSnapshot.effectStack.firstOrNull { it.id == activeEffectNodeId }
+
     fun selectedTransformTargetId(): String? {
         val id = selectedOverlayLayerId ?: return null
         return if (ObjectTransformManager.getTransformInfo(workingSnapshot, id) != null) id else null
@@ -160,6 +183,7 @@ class EditorViewModel : ViewModel() {
 
     private var renderJob: Job? = null
     private var filterThumbJob: Job? = null
+    private var effectThumbJob: Job? = null
     private var panelBaselineSnapshot: EditorSnapshot = EditorSnapshot()
     private var directDragBaselineSnapshot: EditorSnapshot? = null
 
@@ -258,6 +282,7 @@ class EditorViewModel : ViewModel() {
                     )
                 }
                 generateFilterThumbnails(loaded.previewBitmap)
+                generateEffectThumbnails(loaded.previewBitmap)
                 if (initialTool != null) {
                     selectTool(initialTool)
                 }
@@ -302,6 +327,7 @@ class EditorViewModel : ViewModel() {
             )
         }
         generateFilterThumbnails(origBmp)
+        generateEffectThumbnails(origBmp)
         scheduleRender(immediate = true)
         if (initialTool != null) {
             selectTool(initialTool)
@@ -323,6 +349,22 @@ class EditorViewModel : ViewModel() {
                     it.copy(
                         activeTool = EditorToolType.BLUR,
                         selectedEffect = EffectType.BLUR,
+                        effectBrowseCategory = VisualEffectCategory.BLUR,
+                        fxTargetLayerId = EditorLayerItem.LAYER_MAIN_IMAGE_ID,
+                        activeEffectNodeId = currentCommitted.effectStack.lastOrNull()?.id,
+                        isMaskEditing = false,
+                        isEyedropperActive = false,
+                        workingSnapshot = currentCommitted
+                    )
+                }
+            }
+            EditorToolType.EFFECTS -> {
+                _uiState.update {
+                    it.copy(
+                        activeTool = EditorToolType.EFFECTS,
+                        effectBrowseCategory = null,
+                        activeEffectNodeId = currentCommitted.effectStack.lastOrNull()?.id,
+                        isMaskEditing = false,
                         isEyedropperActive = false,
                         workingSnapshot = currentCommitted
                     )
@@ -413,8 +455,10 @@ class EditorViewModel : ViewModel() {
                 it.copy(
                     activeTool = null,
                     isEyedropperActive = false,
+                    isMaskEditing = false,
                     committedSnapshot = updated,
                     workingSnapshot = updated,
+                    activeEffectNodeId = updated.effectStack.lastOrNull()?.id,
                     canUndo = historyManager.canUndo(),
                     canRedo = historyManager.canRedo(),
                     isExportedClean = if (updated != panelBaselineSnapshot) false else it.isExportedClean
@@ -425,8 +469,10 @@ class EditorViewModel : ViewModel() {
                 it.copy(
                     activeTool = null,
                     isEyedropperActive = false,
+                    isMaskEditing = false,
                     workingSnapshot = panelBaselineSnapshot,
-                    committedSnapshot = panelBaselineSnapshot
+                    committedSnapshot = panelBaselineSnapshot,
+                    activeEffectNodeId = panelBaselineSnapshot.effectStack.lastOrNull()?.id
                 )
             }
         }
@@ -442,8 +488,10 @@ class EditorViewModel : ViewModel() {
             it.copy(
                 activeTool = null,
                 isEyedropperActive = false,
+                isMaskEditing = false,
                 workingSnapshot = panelBaselineSnapshot,
-                committedSnapshot = panelBaselineSnapshot
+                committedSnapshot = panelBaselineSnapshot,
+                activeEffectNodeId = panelBaselineSnapshot.effectStack.lastOrNull()?.id
             )
         }
         if (active == EditorToolType.CROP) {
@@ -464,11 +512,15 @@ class EditorViewModel : ViewModel() {
         EditorSessionManager.updateActiveSnapshot(prev, markDirty = prev.hasChanges())
         _uiState.update { state ->
             val validSel = state.selectedOverlayLayerId?.takeIf { prev.hasOverlayOrGroupId(it) }
+            val validFx = state.activeEffectNodeId?.takeIf { id -> prev.effectStack.any { it.id == id } }
+                ?: prev.effectStack.lastOrNull()?.id
             state.copy(
                 committedSnapshot = prev,
                 workingSnapshot = prev,
                 selectedOverlayLayerId = validSel,
                 selectedLayerIds = state.selectedLayerIds.filter { prev.hasOverlayOrGroupId(it) }.toSet(),
+                activeEffectNodeId = validFx,
+                isMaskEditing = false,
                 canUndo = historyManager.canUndo(),
                 canRedo = historyManager.canRedo(),
                 isExportedClean = !prev.hasChanges()
@@ -488,11 +540,15 @@ class EditorViewModel : ViewModel() {
         EditorSessionManager.updateActiveSnapshot(next, markDirty = true)
         _uiState.update { state ->
             val validSel = state.selectedOverlayLayerId?.takeIf { next.hasOverlayOrGroupId(it) }
+            val validFx = state.activeEffectNodeId?.takeIf { id -> next.effectStack.any { it.id == id } }
+                ?: next.effectStack.lastOrNull()?.id
             state.copy(
                 committedSnapshot = next,
                 workingSnapshot = next,
                 selectedOverlayLayerId = validSel,
                 selectedLayerIds = state.selectedLayerIds.filter { next.hasOverlayOrGroupId(it) }.toSet(),
+                activeEffectNodeId = validFx,
+                isMaskEditing = false,
                 canUndo = historyManager.canUndo(),
                 canRedo = historyManager.canRedo(),
                 isExportedClean = false
@@ -670,7 +726,7 @@ class EditorViewModel : ViewModel() {
         scheduleRender(immediate = true)
     }
 
-    // --- Effects ---
+    // --- Effects Studio & Visual FX Engine (Non-Destructive Stack + Masks + Blend) ---
 
     fun selectEffectType(type: EffectType) {
         _uiState.update { it.copy(selectedEffect = type) }
@@ -687,9 +743,280 @@ class EditorViewModel : ViewModel() {
 
     fun resetAllEffects() {
         _uiState.update { state ->
-            state.copy(workingSnapshot = state.workingSnapshot.copy(effects = EffectsState()))
+            state.copy(
+                activeEffectNodeId = null,
+                isMaskEditing = false,
+                workingSnapshot = state.workingSnapshot.copy(
+                    effects = EffectsState(),
+                    effectStack = emptyList()
+                )
+            )
         }
         scheduleRender(immediate = true)
+    }
+
+    fun setEffectBrowseCategory(category: VisualEffectCategory?) {
+        _uiState.update { it.copy(effectBrowseCategory = category) }
+    }
+
+    fun selectEffectTargetLayer(layerId: String) {
+        val snap = _uiState.value.workingSnapshot
+        val validTarget = if (snap.hasOverlayOrGroupId(layerId) && layerId != EditorLayerItem.LAYER_BACKGROUND_ID) {
+            layerId
+        } else {
+            EditorLayerItem.LAYER_MAIN_IMAGE_ID
+        }
+        _uiState.update { it.copy(fxTargetLayerId = validTarget) }
+    }
+
+    fun openEffectsForLayer(layerId: String) {
+        val state = _uiState.value
+        if (state.activeTool != null && state.activeTool != EditorToolType.EFFECTS) {
+            closeActiveToolPanel(commit = true)
+        }
+        val currentCommitted = _uiState.value.committedSnapshot
+        panelBaselineSnapshot = currentCommitted
+        val target = if (currentCommitted.hasOverlayOrGroupId(layerId) && layerId != EditorLayerItem.LAYER_BACKGROUND_ID) {
+            layerId
+        } else {
+            EditorLayerItem.LAYER_MAIN_IMAGE_ID
+        }
+        _uiState.update {
+            it.copy(
+                activeTool = EditorToolType.EFFECTS,
+                effectBrowseCategory = null,
+                fxTargetLayerId = target,
+                activeEffectNodeId = currentCommitted.effectStack.lastOrNull { fx -> fx.targetLayerId == target }?.id,
+                isMaskEditing = false,
+                isEyedropperActive = false,
+                workingSnapshot = currentCommitted
+            )
+        }
+    }
+
+    fun isEffectCompatibleWithTarget(type: VisualEffectType, targetLayerId: String): Boolean {
+        if (type.supportsOverlayTargets) return true
+        val snap = _uiState.value.workingSnapshot
+        val isVectorOverlay = snap.findTextLayer(targetLayerId) != null ||
+            snap.findShapeLayer(targetLayerId) != null ||
+            targetLayerId.startsWith("text_") ||
+            targetLayerId.startsWith("shape_")
+        return !isVectorOverlay
+    }
+
+    fun addEffectNode(context: Context?, type: VisualEffectType): Boolean {
+        val state = _uiState.value
+        val targetId = state.fxTargetLayerId
+        if (!isEffectCompatibleWithTarget(type, targetId)) {
+            return false
+        }
+        if (context != null) {
+            EffectHistoryManager.recordRecent(context, type)
+        }
+        val node = AppliedEffectNode(
+            type = type,
+            targetLayerId = targetId
+        )
+        _uiState.update { st ->
+            st.copy(
+                activeEffectNodeId = node.id,
+                isMaskEditing = false,
+                studioRefreshTick = st.studioRefreshTick + 1,
+                workingSnapshot = st.workingSnapshot.copy(
+                    effectStack = st.workingSnapshot.effectStack + node
+                )
+            )
+        }
+        if (targetId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = true)
+        }
+        return true
+    }
+
+    fun selectActiveEffectNode(nodeId: String) {
+        _uiState.update { st ->
+            val node = st.workingSnapshot.effectStack.firstOrNull { it.id == nodeId } ?: return@update st
+            st.copy(
+                activeEffectNodeId = node.id,
+                fxTargetLayerId = node.targetLayerId
+            )
+        }
+    }
+
+    fun toggleEffectNodeEnabled(nodeId: String) {
+        var targetIsMain = false
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.map { node ->
+                if (node.id == nodeId) {
+                    targetIsMain = node.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID
+                    node.copy(enabled = !node.enabled)
+                } else node
+            }
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack))
+        }
+        if (targetIsMain) scheduleRender(immediate = true)
+    }
+
+    fun duplicateEffectNode(nodeId: String) {
+        val src = _uiState.value.workingSnapshot.effectStack.firstOrNull { it.id == nodeId } ?: return
+        val copy = src.copy(id = "fx_${UUID.randomUUID()}")
+        _uiState.update { st ->
+            val list = st.workingSnapshot.effectStack.toMutableList()
+            val idx = list.indexOfFirst { it.id == nodeId }
+            if (idx >= 0) list.add(idx + 1, copy) else list.add(copy)
+            st.copy(
+                activeEffectNodeId = copy.id,
+                workingSnapshot = st.workingSnapshot.copy(effectStack = list)
+            )
+        }
+        if (src.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = true)
+        }
+    }
+
+    fun removeEffectNode(nodeId: String) {
+        val target = _uiState.value.workingSnapshot.effectStack.firstOrNull { it.id == nodeId } ?: return
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.filterNot { it.id == nodeId }
+            val nextActive = if (st.activeEffectNodeId == nodeId) nextStack.lastOrNull()?.id else st.activeEffectNodeId
+            st.copy(
+                activeEffectNodeId = nextActive,
+                isMaskEditing = if (nextActive == null) false else st.isMaskEditing,
+                workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack)
+            )
+        }
+        if (target.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = true)
+        }
+    }
+
+    fun moveEffectOrder(nodeId: String, moveUp: Boolean) {
+        var targetIsMain = false
+        _uiState.update { st ->
+            val list = st.workingSnapshot.effectStack.toMutableList()
+            val idx = list.indexOfFirst { it.id == nodeId }
+            if (idx < 0) return@update st
+            // Applied list renders top-to-bottom as reverse order (or forward order). Support swapping neighbor:
+            val targetIdx = if (moveUp) idx - 1 else idx + 1
+            if (targetIdx !in list.indices) return@update st
+            targetIsMain = list[idx].targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID ||
+                list[targetIdx].targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID
+            val item = list.removeAt(idx)
+            list.add(targetIdx, item)
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = list))
+        }
+        if (targetIsMain) scheduleRender(immediate = true)
+    }
+
+    fun resetActiveEffectNode() {
+        val active = _uiState.value.activeEffectNode() ?: return
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.map { node ->
+                if (node.id == active.id) node.withReset() else node
+            }
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack))
+        }
+        if (active.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = true)
+        }
+    }
+
+    fun updateActiveEffectParams(immediate: Boolean = false, transform: (EffectParams) -> EffectParams) {
+        val active = _uiState.value.activeEffectNode() ?: return
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.map { node ->
+                if (node.id == active.id) node.copy(params = transform(node.params)) else node
+            }
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack))
+        }
+        if (active.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = immediate)
+        }
+    }
+
+    fun updateActiveEffectBlendMode(blendMode: LayerBlendMode) {
+        val active = _uiState.value.activeEffectNode() ?: return
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.map { node ->
+                if (node.id == active.id) node.copy(blendMode = blendMode) else node
+            }
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack))
+        }
+        if (active.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = true)
+        }
+    }
+
+    fun setMaskEditingMode(enabled: Boolean) {
+        _uiState.update { st ->
+            val canEdit = enabled && st.activeEffectNode() != null
+            st.copy(isMaskEditing = canEdit)
+        }
+    }
+
+    fun setMaskToolMode(mode: MaskToolMode) {
+        _uiState.update { it.copy(maskToolMode = mode) }
+    }
+
+    fun setMaskBrushConfig(sizeRatio: Float? = null, hardness: Float? = null, flow: Float? = null) {
+        _uiState.update { st ->
+            st.copy(
+                maskBrushSize = sizeRatio?.coerceIn(0.02f, 0.25f) ?: st.maskBrushSize,
+                maskHardness = hardness?.coerceIn(0.05f, 1f) ?: st.maskHardness,
+                maskFlow = flow?.coerceIn(0.1f, 1f) ?: st.maskFlow
+            )
+        }
+    }
+
+    fun updateActiveEffectMask(immediate: Boolean = true, transform: (EffectMaskConfig) -> EffectMaskConfig) {
+        val active = _uiState.value.activeEffectNode() ?: return
+        _uiState.update { st ->
+            val nextStack = st.workingSnapshot.effectStack.map { node ->
+                if (node.id == active.id) node.copy(mask = transform(node.mask)) else node
+            }
+            st.copy(workingSnapshot = st.workingSnapshot.copy(effectStack = nextStack))
+        }
+        if (active.targetLayerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) {
+            scheduleRender(immediate = immediate)
+        }
+    }
+
+    fun addMaskStrokeToActiveEffect(stroke: MaskStroke) {
+        updateActiveEffectMask(immediate = true) { m ->
+            m.copy(strokes = m.strokes + stroke)
+        }
+    }
+
+    fun setMaskGradientOnActiveEffect(
+        mode: MaskGradientMode,
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        immediate: Boolean = false
+    ) {
+        updateActiveEffectMask(immediate = immediate) { m ->
+            m.copy(
+                gradientMode = mode,
+                gradStartX = startX.coerceIn(0f, 1f),
+                gradStartY = startY.coerceIn(0f, 1f),
+                gradEndX = endX.coerceIn(0f, 1f),
+                gradEndY = endY.coerceIn(0f, 1f)
+            )
+        }
+    }
+
+    fun toggleMaskInvertOnActiveEffect() {
+        updateActiveEffectMask(immediate = true) { m -> m.copy(inverted = !m.inverted) }
+    }
+
+    fun clearMaskOnActiveEffect() {
+        updateActiveEffectMask(immediate = true) { EffectMaskConfig() }
+    }
+
+    fun toggleEffectFavorite(context: Context, type: VisualEffectType) {
+        EffectHistoryManager.toggleFavorite(context, type)
+        bumpStudioRefresh()
     }
 
     // --- Text Overlays & Typography Studio ---
@@ -1492,6 +1819,12 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun setLayerBlendMode(layerId: String, blendMode: LayerBlendMode) {
+        val nextSnap = LayerOperationsManager.setLayerBlendMode(_uiState.value.workingSnapshot, layerId, blendMode)
+        val needsRender = layerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID
+        commitLayerSnapshot(nextSnap = nextSnap, needsBitmapRender = needsRender)
+    }
+
     fun renameLayer(item: EditorLayerItem, newName: String) {
         renameLayerById(item.id, newName)
     }
@@ -1781,15 +2114,33 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private fun generateEffectThumbnails(preview: Bitmap) {
+        if (preview.isRecycled) return
+        effectThumbJob?.cancel()
+        effectThumbJob = viewModelScope.launch(Dispatchers.Default) {
+            val map = linkedMapOf<VisualEffectType, Bitmap>()
+            VisualEffectType.entries.forEach { fx ->
+                if (!preview.isRecycled) {
+                    map[fx] = EffectRenderer.generateEffectThumbnail(preview, fx)
+                }
+            }
+            _uiState.update { it.copy(effectThumbnails = map) }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         renderJob?.cancel()
         filterThumbJob?.cancel()
+        effectThumbJob?.cancel()
         _uiState.value.filterThumbnails.forEach { item ->
             val thumb = item.thumbnail
             if (thumb != null && !thumb.isRecycled) {
                 thumb.recycle()
             }
+        }
+        _uiState.value.effectThumbnails.values.forEach { thumb ->
+            if (!thumb.isRecycled) thumb.recycle()
         }
     }
 }

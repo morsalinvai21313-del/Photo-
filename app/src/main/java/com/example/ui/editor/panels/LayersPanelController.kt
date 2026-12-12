@@ -3,9 +3,11 @@ package com.example.ui.editor.panels
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -20,6 +22,7 @@ import com.example.engine.LayerOperationsManager
 import com.example.engine.LayerZOrderAction
 import com.example.engine.ObjectTransformManager
 import com.example.model.EditorLayerItem
+import com.example.model.LayerBlendMode
 import com.example.model.LayerLockMode
 import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
@@ -482,12 +485,44 @@ class LayersPanelController(
 
         val isGroup = item is EditorLayerItem.GroupLayer
         val inGroup = item.parentGroupId != null
+        val canBlendOrFx = item !is EditorLayerItem.BackgroundLayer && item !is EditorLayerItem.GroupLayer
         actionsBinding.actionLayerUngroup.visibility = if (isGroup || inGroup) View.VISIBLE else View.GONE
         actionsBinding.actionLayerExportPng.visibility = if (isOverlayOrGroup) View.VISIBLE else View.GONE
+        actionsBinding.actionLayerBlendContainer.visibility = if (canBlendOrFx) View.VISIBLE else View.GONE
+        actionsBinding.actionLayerAddEffects.visibility = if (canBlendOrFx) View.VISIBLE else View.GONE
 
         val dialog = MaterialAlertDialogBuilder(activity)
             .setView(actionsBinding.root)
             .create()
+
+        if (canBlendOrFx) {
+            val activeBlend = snap.getLayerBlendMode(item.id)
+            val dp = activity.resources.displayMetrics.density
+            actionsBinding.layoutLayerBlendModes.removeAllViews()
+            LayerBlendMode.entries.forEach { mode ->
+                val pill = TextView(activity).apply {
+                    text = activity.getString(mode.labelRes)
+                    gravity = Gravity.CENTER
+                    textSize = 11f
+                    maxLines = 1
+                    setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        (32 * dp).toInt()
+                    ).apply { marginEnd = (6 * dp).toInt() }
+                }
+                styleLockPill(pill, mode == activeBlend)
+                pill.setOnClickListener {
+                    dialog.dismiss()
+                    viewModel.setLayerBlendMode(item.id, mode)
+                }
+                actionsBinding.layoutLayerBlendModes.addView(pill)
+            }
+            actionsBinding.actionLayerAddEffects.setOnClickListener {
+                dialog.dismiss()
+                viewModel.openEffectsForLayer(item.id)
+            }
+        }
 
         actionsBinding.actionLayerDuplicate.setOnClickListener {
             dialog.dismiss()

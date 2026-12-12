@@ -34,7 +34,6 @@ import com.example.model.BackgroundGradientPreset
 import com.example.model.BackgroundMode
 import com.example.model.CropAspectRatio
 import com.example.model.EditorToolType
-import com.example.model.EffectType
 import com.example.model.FilterPreset
 import com.example.ui.editor.adapters.AdjustmentChipAdapter
 import com.example.ui.editor.adapters.ColorSwatchAdapter
@@ -42,6 +41,7 @@ import com.example.ui.editor.adapters.CropRatioAdapter
 import com.example.ui.editor.adapters.EditorToolAdapter
 import com.example.ui.editor.adapters.FilterAdapter
 import com.example.ui.editor.adapters.SwatchOption
+import com.example.ui.editor.panels.EffectsStudioPanelController
 import com.example.ui.editor.panels.LayersPanelController
 import com.example.ui.editor.panels.ShapeStudioPanelController
 import com.example.ui.editor.panels.StickerStudioPanelController
@@ -67,6 +67,7 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var textStudioController: TextStudioPanelController
     private lateinit var shapeStudioController: ShapeStudioPanelController
     private lateinit var stickerStudioController: StickerStudioPanelController
+    private lateinit var effectsStudioController: EffectsStudioPanelController
     private lateinit var transformPanelController: TransformPanelController
     private lateinit var layersPanelController: LayersPanelController
 
@@ -268,6 +269,19 @@ class EditorActivity : AppCompatActivity() {
                 binding.cropOverlay.setImageBounds(bounds, cropRect)
             }
             binding.overlayCanvas.updateImageBounds(bounds)
+            binding.maskCanvas.updateImageBounds(bounds)
+        }
+
+        binding.maskCanvas.onStrokeCommitted = { stroke ->
+            viewModel.addMaskStrokeToActiveEffect(stroke)
+        }
+        binding.maskCanvas.onGradientUpdated = { mode, sx, sy, ex, ey, immediate ->
+            viewModel.setMaskGradientOnActiveEffect(mode, sx, sy, ex, ey, immediate = immediate)
+        }
+        binding.maskCanvas.onCenterPositionChanged = { normX, normY, commit ->
+            viewModel.updateActiveEffectParams(immediate = commit) { params ->
+                params.copy(centerX = normX, centerY = normY)
+            }
         }
 
         binding.overlayCanvas.onLayerSelected = { layerId ->
@@ -400,21 +414,12 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun setupEffectsPanel() {
-        val p = binding.panelEffects
-        p.chipEffectBlur.setOnClickListener { viewModel.selectEffectType(EffectType.BLUR) }
-        p.chipEffectVignette.setOnClickListener { viewModel.selectEffectType(EffectType.VIGNETTE) }
-        p.chipEffectGrain.setOnClickListener { viewModel.selectEffectType(EffectType.GRAIN) }
-        p.chipEffectSoftGlow.setOnClickListener { viewModel.selectEffectType(EffectType.SOFT_GLOW) }
-
-        p.sliderEffectIntensity.addOnChangeListener { _, value, fromUser ->
-            if (fromUser && !suppressSliderCallbacks) {
-                viewModel.updateEffectIntensity(value)
-            }
-        }
-
-        p.btnEffectsReset.setOnClickListener { viewModel.resetAllEffects() }
-        p.btnEffectsCancel.setOnClickListener { viewModel.closeActiveToolPanel(commit = false) }
-        p.btnEffectsApply.setOnClickListener { viewModel.closeActiveToolPanel(commit = true) }
+        effectsStudioController = EffectsStudioPanelController(
+            activity = this,
+            binding = binding.panelEffects,
+            viewModel = viewModel
+        )
+        effectsStudioController.setup()
     }
 
     private fun setupTextPanel() {
@@ -635,6 +640,31 @@ class EditorActivity : AppCompatActivity() {
             binding.overlayCanvas.visibility = View.GONE
         }
 
+        // Interactive Mask & FX Focal Center Canvas
+        val activeFx = state.activeEffectNode()
+        val inFxStudio = state.activeTool == EditorToolType.EFFECTS || state.activeTool == EditorToolType.BLUR
+        val showMaskCanvas = state.hasImage && !isCropMode && !state.isComparingBefore && inFxStudio &&
+            activeFx != null && (state.isMaskEditing || (activeFx.enabled && activeFx.type.supportsPositioning))
+        binding.tvMaskModeBadge.visibility =
+            if (state.hasImage && state.isMaskEditing && !state.isComparingBefore) View.VISIBLE else View.GONE
+        if (showMaskCanvas && activeFx != null) {
+            binding.maskCanvas.visibility = View.VISIBLE
+            binding.maskCanvas.setMaskState(
+                bounds = bounds,
+                maskMode = state.isMaskEditing,
+                centerMode = !state.isMaskEditing && activeFx.type.supportsPositioning,
+                config = activeFx.mask,
+                toolMode = state.maskToolMode,
+                sizeRatio = state.maskBrushSize,
+                hardness = state.maskHardness,
+                flow = state.maskFlow,
+                centerX = activeFx.params.centerX,
+                centerY = activeFx.params.centerY
+            )
+        } else {
+            binding.maskCanvas.visibility = View.GONE
+        }
+
         if (isCropMode && state.hasImage) {
             binding.cropOverlay.visibility = View.VISIBLE
             if (bounds.width() > 0f) {
@@ -737,15 +767,7 @@ class EditorActivity : AppCompatActivity() {
                     binding.panelFilters.sliderFilterIntensity.value = filter.intensity.coerceIn(0f, 100f)
                 }
 
-                EditorToolType.EFFECTS, EditorToolType.BLUR -> {
-                    val eff = state.selectedEffect
-                    val value = state.workingSnapshot.effects.getValue(eff)
-                    binding.panelEffects.tvEffectName.setText(eff.labelRes)
-                    binding.panelEffects.tvEffectValue.text =
-                        getString(R.string.percent_format, value.roundToInt())
-                    binding.panelEffects.sliderEffectIntensity.value = value.coerceIn(0f, 100f)
-                    updateEffectChips(eff)
-                }
+                EditorToolType.EFFECTS, EditorToolType.BLUR -> effectsStudioController.render(state)
 
                 EditorToolType.TEXT -> textStudioController.render(state)
 
@@ -786,14 +808,6 @@ class EditorActivity : AppCompatActivity() {
                 if (active) R.color.text_primary else R.color.text_secondary
             )
         )
-    }
-
-    private fun updateEffectChips(selected: EffectType) {
-        val p = binding.panelEffects
-        styleTogglePill(p.chipEffectBlur, selected == EffectType.BLUR)
-        styleTogglePill(p.chipEffectVignette, selected == EffectType.VIGNETTE)
-        styleTogglePill(p.chipEffectGrain, selected == EffectType.GRAIN)
-        styleTogglePill(p.chipEffectSoftGlow, selected == EffectType.SOFT_GLOW)
     }
 
     private fun updateToolbarIconState(button: ImageButton, enabled: Boolean) {

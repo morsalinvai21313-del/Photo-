@@ -193,6 +193,7 @@ data class StickerOverlayLayer(
     val outline: TextOutlineStyle = TextOutlineStyle(enabled = false),
     val emboss: ShapeEmbossStyle = ShapeEmbossStyle(),
     val extrusion3d: Text3DStyle = Text3DStyle(enabled = false),
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val isVisible: Boolean = true,
     val isLocked: Boolean = false,
     val lockMode: LayerLockMode = LayerLockMode.NONE,
@@ -212,6 +213,7 @@ data class MergedOverlayLayer(
     val heightRatio: Float = 1f,
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val aspectLocked: Boolean = true,
     val isVisible: Boolean = true,
     val isLocked: Boolean = false,
@@ -351,8 +353,10 @@ data class EditorSnapshot(
     val adjustments: AdjustmentState = AdjustmentState(),
     val filter: FilterState = FilterState(),
     val effects: EffectsState = EffectsState(),
+    val effectStack: List<AppliedEffectNode> = emptyList(),
     val background: BackgroundState = BackgroundState(),
     val imageLayerVisible: Boolean = true,
+    val imageLayerBlendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val imageLayerLockMode: LayerLockMode = LayerLockMode.ALL,
     val backgroundLockMode: LayerLockMode = LayerLockMode.ALL,
     val textLayers: List<TextOverlayLayer> = emptyList(),
@@ -378,9 +382,25 @@ data class EditorSnapshot(
             !adjustments.isDefault() ||
             !filter.isDefault() ||
             !effects.isDefault() ||
+            effectStack.isNotEmpty() ||
+            imageLayerBlendMode != LayerBlendMode.NORMAL ||
             !background.isDefault() ||
             !imageLayerVisible ||
             hasOverlays()
+
+    fun effectsForTarget(targetLayerId: String): List<AppliedEffectNode> =
+        effectStack.filter { it.enabled && it.targetLayerId == targetLayerId }
+
+    fun getLayerBlendMode(layerId: String?): LayerBlendMode {
+        if (layerId == null) return LayerBlendMode.NORMAL
+        if (layerId == EditorLayerItem.LAYER_MAIN_IMAGE_ID) return imageLayerBlendMode
+        return findTextLayer(layerId)?.blendMode
+            ?: findShapeLayer(layerId)?.blendMode
+            ?: findStickerLayer(layerId)?.blendMode
+            ?: findImageOverlay(layerId)?.blendMode
+            ?: findMergedLayer(layerId)?.blendMode
+            ?: LayerBlendMode.NORMAL
+    }
 
     fun findTextLayer(id: String?): TextOverlayLayer? = textLayers.firstOrNull { it.id == id }
     fun findShapeLayer(id: String?): ShapeOverlayLayer? = shapeLayers.firstOrNull { it.id == id }

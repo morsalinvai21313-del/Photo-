@@ -137,6 +137,7 @@ data class ShapeOverlayLayer(
     val bevel: ShapeBevelStyle = ShapeBevelStyle(),
     val glow: ShapeGlowStyle = ShapeGlowStyle(),
     val surface: ShapeSurfaceStyle = ShapeSurfaceStyle(),
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val isVisible: Boolean = true,
     val lockMode: LayerLockMode = LayerLockMode.NONE,
     val isLocked: Boolean = false,

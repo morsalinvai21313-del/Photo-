@@ -186,6 +186,7 @@ data class TextOverlayLayer(
     val outline: TextOutlineStyle = TextOutlineStyle(),
     val glow: TextGlowStyle = TextGlowStyle(),
     val curve: TextCurveStyle = TextCurveStyle(),
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val isVisible: Boolean = true,
     val isLocked: Boolean = false,
     val lockMode: LayerLockMode = LayerLockMode.NONE,

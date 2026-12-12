@@ -100,9 +100,27 @@ object LayerOperationsManager {
             stickerLayers = snapshot.stickerLayers.filterNot { it.id in expandedIds },
             imageOverlays = snapshot.imageOverlays.filterNot { it.id in expandedIds },
             mergedLayers = snapshot.mergedLayers.filterNot { it.id in expandedIds },
-            overlayOrder = snapshot.overlayOrder.filterNot { it in expandedIds }
+            overlayOrder = snapshot.overlayOrder.filterNot { it in expandedIds },
+            effectStack = snapshot.effectStack.filterNot { it.targetLayerId in expandedIds }
         )
         return pruneEmptyGroups(nextSnap)
+    }
+
+    fun setLayerBlendMode(
+        snapshot: EditorSnapshot,
+        id: String,
+        blendMode: com.example.model.LayerBlendMode
+    ): EditorSnapshot {
+        return when (id) {
+            EditorLayerItem.LAYER_MAIN_IMAGE_ID -> snapshot.copy(imageLayerBlendMode = blendMode)
+            else -> snapshot.copy(
+                textLayers = snapshot.textLayers.map { if (it.id == id) it.copy(blendMode = blendMode) else it },
+                shapeLayers = snapshot.shapeLayers.map { if (it.id == id) it.copy(blendMode = blendMode) else it },
+                stickerLayers = snapshot.stickerLayers.map { if (it.id == id) it.copy(blendMode = blendMode) else it },
+                imageOverlays = snapshot.imageOverlays.map { if (it.id == id) it.copy(blendMode = blendMode) else it },
+                mergedLayers = snapshot.mergedLayers.map { if (it.id == id) it.copy(blendMode = blendMode) else it }
+            )
+        }
     }
 
     fun duplicateById(snapshot: EditorSnapshot, id: String): Pair<EditorSnapshot, String?> {
@@ -137,7 +155,11 @@ object LayerOperationsManager {
                 parentGroupId = targetGroupId
             )
             order.add(newId)
-            return snapshot.copy(textLayers = snapshot.textLayers + copy, overlayOrder = order) to newId
+            return snapshot.copy(
+                textLayers = snapshot.textLayers + copy,
+                overlayOrder = order,
+                effectStack = duplicateTargetEffects(snapshot, id, newId)
+            ) to newId
         }
         snapshot.findShapeLayer(id)?.let { src ->
             val newId = "shape_${UUID.randomUUID()}"
@@ -150,7 +172,11 @@ object LayerOperationsManager {
                 parentGroupId = targetGroupId
             )
             order.add(newId)
-            return snapshot.copy(shapeLayers = snapshot.shapeLayers + copy, overlayOrder = order) to newId
+            return snapshot.copy(
+                shapeLayers = snapshot.shapeLayers + copy,
+                overlayOrder = order,
+                effectStack = duplicateTargetEffects(snapshot, id, newId)
+            ) to newId
         }
         snapshot.findStickerLayer(id)?.let { src ->
             val newId = "sticker_${UUID.randomUUID()}"
@@ -163,7 +189,11 @@ object LayerOperationsManager {
                 parentGroupId = targetGroupId
             )
             order.add(newId)
-            return snapshot.copy(stickerLayers = snapshot.stickerLayers + copy, overlayOrder = order) to newId
+            return snapshot.copy(
+                stickerLayers = snapshot.stickerLayers + copy,
+                overlayOrder = order,
+                effectStack = duplicateTargetEffects(snapshot, id, newId)
+            ) to newId
         }
         snapshot.findImageOverlay(id)?.let { src ->
             val newId = "img_${UUID.randomUUID()}"
@@ -175,7 +205,11 @@ object LayerOperationsManager {
                 parentGroupId = targetGroupId
             )
             order.add(newId)
-            return snapshot.copy(imageOverlays = snapshot.imageOverlays + copy, overlayOrder = order) to newId
+            return snapshot.copy(
+                imageOverlays = snapshot.imageOverlays + copy,
+                overlayOrder = order,
+                effectStack = duplicateTargetEffects(snapshot, id, newId)
+            ) to newId
         }
         snapshot.findMergedLayer(id)?.let { src ->
             val newId = "merged_${UUID.randomUUID()}"
@@ -188,9 +222,24 @@ object LayerOperationsManager {
                 parentGroupId = targetGroupId
             )
             order.add(newId)
-            return snapshot.copy(mergedLayers = snapshot.mergedLayers + copy, overlayOrder = order) to newId
+            return snapshot.copy(
+                mergedLayers = snapshot.mergedLayers + copy,
+                overlayOrder = order,
+                effectStack = duplicateTargetEffects(snapshot, id, newId)
+            ) to newId
         }
         return snapshot to null
+    }
+
+    private fun duplicateTargetEffects(
+        snapshot: EditorSnapshot,
+        sourceId: String,
+        newId: String
+    ): List<com.example.model.AppliedEffectNode> {
+        val copies = snapshot.effectStack
+            .filter { it.targetLayerId == sourceId }
+            .map { it.copy(id = "fx_${UUID.randomUUID()}", targetLayerId = newId) }
+        return if (copies.isEmpty()) snapshot.effectStack else snapshot.effectStack + copies
     }
 
     fun groupSelectedLayers(
@@ -513,7 +562,8 @@ object LayerOperationsManager {
                 stickerLayers = snapshot.stickerLayers.filterNot { it.id in targetIds },
                 imageOverlays = snapshot.imageOverlays.filterNot { it.id in targetIds },
                 mergedLayers = snapshot.mergedLayers.filterNot { it.id in targetIds } + mergedLayer,
-                overlayOrder = nextOrder
+                overlayOrder = nextOrder,
+                effectStack = snapshot.effectStack.filterNot { it.targetLayerId in targetIds }
             )
             return pruneEmptyGroups(result)
         } finally {

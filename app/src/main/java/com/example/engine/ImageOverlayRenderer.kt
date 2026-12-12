@@ -57,39 +57,87 @@ object ImageOverlayRenderer {
             val groupOpacity = snapshot.getOverlayParentGroupId(layerId)
                 ?.let { snapshot.findGroup(it)?.opacity } ?: 1f
 
-            val merged = mergedMap[layerId]
-            if (merged != null) {
-                val eff = if (groupOpacity < 0.999f) merged.copy(opacity = merged.opacity * groupOpacity) else merged
-                val box = drawMergedLayer(canvas, imageRect, eff, usePreviewCache)
-                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(merged.id, box))
+            val blendMode = snapshot.getLayerBlendMode(layerId)
+            val layerEffects = snapshot.effectsForTarget(layerId)
+
+            val drawDirect: (Canvas, RectF) -> RectF = { targetCanvas, targetRect ->
+                var outBox = RectF()
+                mergedMap[layerId]?.let { merged ->
+                    val eff = if (groupOpacity < 0.999f) merged.copy(opacity = merged.opacity * groupOpacity) else merged
+                    outBox = drawMergedLayer(targetCanvas, targetRect, eff, usePreviewCache)
+                }
+                imageMap[layerId]?.let { imgLayer ->
+                    val eff = if (groupOpacity < 0.999f) imgLayer.copy(opacity = imgLayer.opacity * groupOpacity) else imgLayer
+                    outBox = drawImageOverlayLayer(targetCanvas, targetRect, eff, usePreviewCache)
+                }
+                shapeMap[layerId]?.let { shape ->
+                    val eff = if (groupOpacity < 0.999f) shape.copy(opacity = shape.opacity * groupOpacity) else shape
+                    outBox = ShapeRenderer.drawShapeLayer(targetCanvas, targetRect, eff, usePreviewCache)
+                }
+                stickerMap[layerId]?.let { sticker ->
+                    val eff = if (groupOpacity < 0.999f) sticker.copy(opacity = sticker.opacity * groupOpacity) else sticker
+                    outBox = StickerRenderer.drawStickerLayer(context, targetCanvas, targetRect, eff, usePreviewCache)
+                }
+                textMap[layerId]?.let { text ->
+                    if (text.text.isNotBlank()) {
+                        val eff = if (groupOpacity < 0.999f) text.copy(opacity = text.opacity * groupOpacity) else text
+                        outBox = TextEffectRenderer.drawTextLayer(context, targetCanvas, targetRect, eff, usePreviewCache)
+                    }
+                }
+                outBox
             }
 
-            val imgLayer = imageMap[layerId]
-            if (imgLayer != null) {
-                val eff = if (groupOpacity < 0.999f) imgLayer.copy(opacity = imgLayer.opacity * groupOpacity) else imgLayer
-                val box = drawImageOverlayLayer(canvas, imageRect, eff, usePreviewCache)
-                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(imgLayer.id, box))
-            }
+            if (layerEffects.isEmpty() && blendMode == com.example.model.LayerBlendMode.NORMAL) {
+                val box = drawDirect(canvas, imageRect)
+                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(layerId, box))
+            } else if (layerEffects.isEmpty()) {
+                var box = RectF()
+                BlendModeRenderer.drawWithLayerBlend(
+                    targetCanvas = canvas,
+                    boundsWidth = imageRect.width().roundToInt().coerceAtLeast(16),
+                    boundsHeight = imageRect.height().roundToInt().coerceAtLeast(16),
+                    blendMode = blendMode
+                ) { offCanvas ->
+                    box = drawDirect(offCanvas, imageRect)
+                }
+                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(layerId, box))
+            } else {
+                val maxSideCap = if (usePreviewCache) 1280f else 2048f
+                val fxScale = min(1f, maxSideCap / max(imageRect.width(), imageRect.height()).coerceAtLeast(1f))
+                val offW = (imageRect.width() * fxScale).roundToInt().coerceIn(32, 2048)
+                val offH = (imageRect.height() * fxScale).roundToInt().coerceIn(32, 2048)
+                val localBmp = runCatching { Bitmap.createBitmap(offW, offH, Bitmap.Config.ARGB_8888) }.getOrNull()
+                if (localBmp == null) {
+                    val box = drawDirect(canvas, imageRect)
+                    if (!box.isEmpty) hitBoxes.add(OverlayHitBox(layerId, box))
+                } else {
+                    val offCanvas = Canvas(localBmp)
+                    val offRect = RectF(0f, 0f, offW.toFloat(), offH.toFloat())
+                    val localBox = drawDirect(offCanvas, offRect)
+                    val effected = EffectRenderer.renderEffectStack(
+                        source = localBmp,
+                        stack = layerEffects,
+                        useCache = usePreviewCache,
+                        preserveSourceAlpha = true
+                    )
+                    if (!localBmp.isRecycled && effected !== localBmp) localBmp.recycle()
 
-            val shape = shapeMap[layerId]
-            if (shape != null) {
-                val eff = if (groupOpacity < 0.999f) shape.copy(opacity = shape.opacity * groupOpacity) else shape
-                val box = ShapeRenderer.drawShapeLayer(canvas, imageRect, eff, usePreviewCache)
-                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(shape.id, box))
-            }
+                    val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        BlendModeRenderer.applyPaintBlendMode(this, blendMode)
+                    }
+                    canvas.drawBitmap(effected, null, imageRect, drawPaint)
+                    if (!effected.isRecycled) effected.recycle()
 
-            val sticker = stickerMap[layerId]
-            if (sticker != null) {
-                val eff = if (groupOpacity < 0.999f) sticker.copy(opacity = sticker.opacity * groupOpacity) else sticker
-                val box = StickerRenderer.drawStickerLayer(context, canvas, imageRect, eff, usePreviewCache)
-                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(sticker.id, box))
-            }
-
-            val text = textMap[layerId]
-            if (text != null && text.text.isNotBlank()) {
-                val eff = if (groupOpacity < 0.999f) text.copy(opacity = text.opacity * groupOpacity) else text
-                val box = TextEffectRenderer.drawTextLayer(context, canvas, imageRect, eff, usePreviewCache)
-                if (!box.isEmpty) hitBoxes.add(OverlayHitBox(text.id, box))
+                    if (!localBox.isEmpty) {
+                        val mapped = RectF(
+                            imageRect.left + (localBox.left / offW.toFloat()) * imageRect.width(),
+                            imageRect.top + (localBox.top / offH.toFloat()) * imageRect.height(),
+                            imageRect.left + (localBox.right / offW.toFloat()) * imageRect.width(),
+                            imageRect.top + (localBox.bottom / offH.toFloat()) * imageRect.height()
+                        )
+                        hitBoxes.add(OverlayHitBox(layerId, mapped))
+                    }
+                }
             }
         }
         return hitBoxes

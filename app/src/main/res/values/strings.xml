@@ -700,4 +700,165 @@
     <string name="cd_sticker_search_clear">Clear sticker search</string>
     <string name="sticker_added_to_pack">Added %1$s to %2$s</string>
     <string name="sticker_removed_from_pack">Removed sticker from pack</string>
+
+    <!-- Phase 07: Professional Effects Studio & Visual FX Engine -->
+    <string name="fx_studio_title">Effects Studio</string>
+    <string name="fx_tab_browse">Effects</string>
+    <string name="fx_tab_applied">Applied (%1$d)</string>
+    <string name="fx_tab_adjust">Adjust FX</string>
+    <string name="fx_tab_mask">Mask</string>
+    <string name="fx_search_hint">Search blurs, lighting, cinematic FX…</string>
+    <string name="cd_fx_search_clear">Clear effect search</string>
+    <string name="cd_fx_favorite">Toggle favorite effect</string>
+    <string name="cd_fx_compare">Hold to view original</string>
+    <string name="fx_compare_hold">Compare</string>
+    <string name="fx_reset_effect">Reset FX</string>
+    <string name="fx_clear_all">Reset All</string>
+    <string name="fx_target_label">Target: %1$s</string>
+    <string name="fx_target_main">Main Photo</string>
+    <string name="fx_filter_all">All</string>
+    <string name="fx_filter_recent">Recent</string>
+    <string name="fx_filter_favorites">Favorites</string>
+    <string name="fx_cat_blur">Blur</string>
+    <string name="fx_cat_lighting">Lighting</string>
+    <string name="fx_cat_cinematic">Cinematic</string>
+    <string name="fx_preview_btn">Preview</string>
+    <string name="fx_add_to_stack">+ Add FX</string>
+    <string name="fx_open_mask">Mask Editor</string>
+    <string name="fx_mask_active_badge">Mask Active</string>
+    <string name="fx_stack_empty">No effects stacked yet. Pick an effect from Browse to add non-destructive FX.</string>
+    <string name="fx_no_active_adjust">Select or add an effect first to customize its parameters.</string>
+    <string name="fx_incompatible_layer">This effect is only supported on image/raster layers, not vector text/shapes.</string>
+    <string name="fx_duplicate">Duplicate</string>
+    <string name="fx_blend_mode_title">Blend Mode</string>
+    <string name="fx_add_to_layer_action">Add Effects</string>
+
+    <!-- Blend Modes (12) -->
+    <string name="blend_normal">Normal</string>
+    <string name="blend_multiply">Multiply</string>
+    <string name="blend_screen">Screen</string>
+    <string name="blend_overlay">Overlay</string>
+    <string name="blend_soft_light">Soft Light</string>
+    <string name="blend_hard_light">Hard Light</string>
+    <string name="blend_darken">Darken</string>
+    <string name="blend_lighten">Lighten</string>
+    <string name="blend_color_dodge">Color Dodge</string>
+    <string name="blend_color_burn">Color Burn</string>
+    <string name="blend_difference">Difference</string>
+    <string name="blend_exclusion">Exclusion</string>
+
+    <!-- Blur Engine (10) -->
+    <string name="fx_gaussian_blur">Gaussian Blur</string>
+    <string name="fx_desc_gaussian_blur">Smooth optical Gaussian diffusion across radius and intensity.</string>
+    <string name="fx_motion_blur">Motion Blur</string>
+    <string name="fx_desc_motion_blur">Directional kinetic streaks with configurable distance and angle.</string>
+    <string name="fx_radial_blur">Radial Blur</string>
+    <string name="fx_desc_radial_blur">Rotational spin blur around a focal center point and radius.</string>
+    <string name="fx_zoom_blur">Zoom Blur</string>
+    <string name="fx_desc_zoom_blur">Dramatic radial zoom streaks bursting from a selectable center.</string>
+    <string name="fx_lens_blur">Lens Blur</string>
+    <string name="fx_desc_lens_blur">Optical aperture disc blur preserving bright specular depth.</string>
+    <string name="fx_background_blur">Background Blur</string>
+    <string name="fx_desc_background_blur">Depth separation keeping center subject sharp with feathered background.</string>
+    <string name="fx_tilt_shift">Tilt Shift</string>
+    <string name="fx_desc_tilt_shift">Miniature shallow-depth focus plane with angled feather transition.</string>
+    <string name="fx_bokeh_blur">Bokeh Blur</string>
+    <string name="fx_desc_bokeh_blur">Dreamy optical discs highlighting bright light sources above threshold.</string>
+    <string name="fx_directional_blur">Directional Blur</string>
+    <string name="fx_desc_directional_blur">Anisotropic directional smoothing aligned to a custom vector angle.</string>
+    <string name="fx_surface_blur">Surface Blur</string>
+    <string name="fx_desc_surface_blur">Edge-preserving bilateral smoothing that keeps crisp detail intact.</string>
+
+    <!-- Lighting Effects (10) -->
+    <string name="fx_lens_flare">Lens Flare</string>
+    <string name="fx_desc_lens_flare">Starburst flare, anamorphic streak, and chromatic optical ghosts.</string>
+    <string name="fx_light_rays">Light Rays</string>
+    <string name="fx_desc_light_rays">Volumetric god-rays streaming from an adjustable light source.</string>
+    <string name="fx_neon_glow">Neon Glow</string>
+    <string name="fx_desc_neon_glow">Luminous edge-detected neon aura wrapped around contours.</string>
+    <string name="fx_light_leaks">Light Leaks</string>
+    <string name="fx_desc_light_leaks">Analog organic light bleed washes along angled frame edges.</string>
+    <string name="fx_lightning_overlay">Lightning FX</string>
+    <string name="fx_desc_lightning_overlay">High-voltage branched plasma arcs with glowing core diffusion.</string>
+    <string name="fx_glow_lines">Glow Lines</string>
+    <string name="fx_desc_glow_lines">Sweeping luminous neon light ribbons and energy trails.</string>
+    <string name="fx_soft_light">Soft Light</string>
+    <string name="fx_desc_soft_light">Dreamy atmospheric bloom wash lifting highlights and tone.</string>
+    <string name="fx_spotlight">Spotlight</string>
+    <string name="fx_desc_spotlight">Focused stage beam cone with controllable feather and position.</string>
+    <string name="fx_ambient_lighting">Ambient Light</string>
+    <string name="fx_desc_ambient_lighting">Smooth environmental studio color atmosphere wash.</string>
+    <string name="fx_rgb_lighting">RGB Lighting</string>
+    <string name="fx_desc_rgb_lighting">Multi-hue cyan, magenta, and rim studio split illumination.</string>
+
+    <!-- Cinematic Effects (12) -->
+    <string name="fx_color_grading">Color Grading</string>
+    <string name="fx_desc_color_grading">8-channel pro colorist suite: Temp, Tint, EV, Highlights, Shadows &amp; Vibrance.</string>
+    <string name="fx_rgb_split">RGB Split</string>
+    <string name="fx_desc_rgb_split">Independent Red, Green, and Blue directional channel displacement.</string>
+    <string name="fx_glitch">Glitch</string>
+    <string name="fx_desc_glitch">Digital scanline tear slices paired with chromatic distortion.</string>
+    <string name="fx_double_exposure">Double Exposure</string>
+    <string name="fx_desc_double_exposure">Blended offset ghost frame with zoom, angle, and blend mode control.</string>
+    <string name="fx_film_grain">Film Grain</string>
+    <string name="fx_desc_film_grain">Analog silver-halide grain texture with adjustable size and contrast.</string>
+    <string name="fx_vintage">Vintage</string>
+    <string name="fx_desc_vintage">Warm amber patina, lifted matte blacks, and classic optical softness.</string>
+    <string name="fx_retro">Retro</string>
+    <string name="fx_desc_retro">Split-tone cross-processing with subtle scanline character.</string>
+    <string name="fx_vignette">Vignette</string>
+    <string name="fx_desc_vignette">Custom colored edge darkening with radius, feather, and roundness.</string>
+    <string name="fx_chromatic_aberration">Chromatic Fringe</string>
+    <string name="fx_desc_chromatic_aberration">Radial optical dispersion fringing toward outer frame edges.</string>
+    <string name="fx_noise">Noise</string>
+    <string name="fx_desc_noise">Controllable fine monochrome or color sensor texture.</string>
+    <string name="fx_color_tint">Color Tint</string>
+    <string name="fx_desc_color_tint">Rich tinted atmosphere blended via custom compositing modes.</string>
+    <string name="fx_fade">Fade</string>
+    <string name="fx_desc_fade">Lifted matte shadows and soft filmic highlight rolloff.</string>
+
+    <!-- Param Labels -->
+    <string name="fx_param_intensity">Intensity</string>
+    <string name="fx_param_opacity">Opacity</string>
+    <string name="fx_param_radius">Radius</string>
+    <string name="fx_param_distance">Distance</string>
+    <string name="fx_param_angle">Angle</string>
+    <string name="fx_param_strength">Strength</string>
+    <string name="fx_param_feather">Feather</string>
+    <string name="fx_param_threshold">Threshold</string>
+    <string name="fx_param_mask_refinement">Mask Refine</string>
+    <string name="fx_param_center_x">Center X</string>
+    <string name="fx_param_center_y">Center Y</string>
+    <string name="fx_param_size">Size / Scale</string>
+    <string name="fx_param_blur">Blur Softness</string>
+    <string name="fx_param_color">FX Color</string>
+    <string name="fx_param_temperature">Temperature</string>
+    <string name="fx_param_tint">Tint</string>
+    <string name="fx_param_exposure">Exposure</string>
+    <string name="fx_param_contrast">Contrast</string>
+    <string name="fx_param_highlights">Highlights</string>
+    <string name="fx_param_shadows">Shadows</string>
+    <string name="fx_param_saturation">Saturation</string>
+    <string name="fx_param_vibrance">Vibrance</string>
+    <string name="fx_param_roundness">Roundness</string>
+    <string name="fx_param_red_offset">Red Offset</string>
+    <string name="fx_param_green_offset">Green Offset</string>
+    <string name="fx_param_blue_offset">Blue Offset</string>
+    <string name="fx_param_fade">Matte Fade</string>
+
+    <!-- Mask Engine -->
+    <string name="mask_tool_brush">Brush</string>
+    <string name="mask_tool_eraser">Eraser</string>
+    <string name="mask_tool_linear">Linear Grad</string>
+    <string name="mask_tool_radial">Radial Grad</string>
+    <string name="mask_brush_size">Brush Size</string>
+    <string name="mask_hardness">Hardness</string>
+    <string name="mask_flow">Flow</string>
+    <string name="mask_feather">Mask Feather</string>
+    <string name="mask_opacity">Mask Opacity</string>
+    <string name="mask_invert">Invert</string>
+    <string name="mask_clear">Clear</string>
+    <string name="mask_done">Done Mask</string>
+    <string name="mask_editing_badge">Mask Mode: Paint on Canvas</string>
+    <string name="fx_drag_center_hint">Drag on canvas to position FX light/focus center</string>
 </resources>

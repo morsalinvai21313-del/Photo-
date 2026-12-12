@@ -58,7 +58,7 @@ object ImageRenderPipeline {
             transformed
         }
 
-        val effected = if (snapshot.effects.blur > 0.5f ||
+        val legacyEffected = if (snapshot.effects.blur > 0.5f ||
             snapshot.effects.softGlow > 0.5f ||
             snapshot.effects.grain > 0.5f
         ) {
@@ -67,6 +67,22 @@ object ImageRenderPipeline {
             out
         } else {
             adjusted
+        }
+
+        val mainFxStack = snapshot.effectsForTarget(com.example.model.EditorLayerItem.LAYER_MAIN_IMAGE_ID)
+        val effected = if (mainFxStack.isNotEmpty()) {
+            val out = EffectRenderer.renderEffectStack(
+                source = legacyEffected,
+                stack = mainFxStack,
+                useCache = !includeOverlays,
+                preserveSourceAlpha = false
+            )
+            if (legacyEffected !== source && legacyEffected !== out && !legacyEffected.isRecycled) {
+                legacyEffected.recycle()
+            }
+            out
+        } else {
+            legacyEffected
         }
 
         val needsBackgroundPass =
@@ -78,7 +94,8 @@ object ImageRenderPipeline {
             val out = compositeBackgroundAndImage(
                 foreground = effected,
                 background = snapshot.background,
-                imageVisible = snapshot.imageLayerVisible
+                imageVisible = snapshot.imageLayerVisible,
+                imageBlendMode = snapshot.imageLayerBlendMode
             )
             if (effected !== source && effected !== out) effected.recycle()
             out
@@ -114,7 +131,8 @@ object ImageRenderPipeline {
     private fun compositeBackgroundAndImage(
         foreground: Bitmap,
         background: BackgroundState,
-        imageVisible: Boolean
+        imageVisible: Boolean,
+        imageBlendMode: com.example.model.LayerBlendMode = com.example.model.LayerBlendMode.NORMAL
     ): Bitmap {
         val w = foreground.width
         val h = foreground.height
@@ -157,8 +175,19 @@ object ImageRenderPipeline {
             val padRatio = (background.paddingPercent / 100f).coerceIn(0f, 0.35f)
             val padPx = (min(w, h) * padRatio * 0.5f)
             val dst = RectF(padPx, padPx, w - padPx, h - padPx)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(foreground, null, dst, paint)
+            if (imageBlendMode == com.example.model.LayerBlendMode.NORMAL ||
+                !background.isVisible ||
+                background.mode == BackgroundMode.NONE
+            ) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(foreground, null, dst, paint)
+            } else {
+                val fgPositioned = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val fgCanvas = Canvas(fgPositioned)
+                fgCanvas.drawBitmap(foreground, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                BlendModeRenderer.compositeOnto(out, fgPositioned, imageBlendMode, 1f)
+                if (!fgPositioned.isRecycled) fgPositioned.recycle()
+            }
         }
 
         return out

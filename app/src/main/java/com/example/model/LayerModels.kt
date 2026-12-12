@@ -39,6 +39,7 @@ data class ImageOverlayLayer(
     val heightRatio: Float = 0.42f,
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val aspectLocked: Boolean = true,
     val isVisible: Boolean = true,
     val lockMode: LayerLockMode = LayerLockMode.NONE,

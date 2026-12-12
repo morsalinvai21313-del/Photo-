@@ -117,6 +117,39 @@
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- Blend Mode (Phase 07) -->
+        <LinearLayout
+            android:id="@+id/actionLayerBlendContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter"
+                android:text="@string/fx_blend_mode_title"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginTop="6dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layoutLayerBlendModes"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+
+            </HorizontalScrollView>
+
+        </LinearLayout>
+
         <!-- Group / Merge Actions -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -129,12 +162,26 @@
             <TextView android:id="@+id/actionLayerMerge" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:background="@drawable/bg_pill_dark" android:gravity="center" android:text="@string/layers_merge_selected" android:textColor="@color/accent_coral" android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Export Selected Object + Delete -->
+        <!-- Add Effects / Export Selected Object + Delete -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/actionLayerAddEffects"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_dark"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="@string/fx_add_to_layer_action"
+                android:textColor="@color/accent_violet_soft"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/actionLayerExportPng"
