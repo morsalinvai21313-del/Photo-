@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -16,6 +17,58 @@
         android:textColor="@color/text_primary"
         android:textSize="14sp"
         android:textStyle="bold" />
+
+    <!-- Project & Canvas Actions -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMoreImportImages"
+            style="@style/Pixora.Button.PrimaryGradient"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:minHeight="44dp"
+            android:paddingHorizontal="10dp"
+            android:tag="more_import_images_button"
+            android:text="@string/empty_canvas_import_cta"
+            android:textSize="12sp"
+            app:icon="@drawable/ic_add_photo"
+            app:iconSize="16dp"
+            app:iconTint="@color/text_on_accent" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMoreSaveProject"
+            style="@style/Pixora.Button.SecondaryPill"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:tag="more_save_project_button"
+            android:text="@string/project_save_cta"
+            android:textSize="11sp"
+            app:icon="@drawable/ic_save_project"
+            app:iconSize="16dp"
+            app:iconTint="@color/accent_violet_soft" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnMoreCanvasSize"
+        style="@style/Pixora.Button.SecondaryPill"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:tag="more_canvas_size_button"
+        android:text="@string/project_canvas_size_cta"
+        android:textSize="12sp"
+        app:icon="@drawable/ic_canvas_size"
+        app:iconSize="16dp"
+        app:iconTint="@color/text_primary" />
 
     <!-- Quick Workspace Utilities -->
     <LinearLayout
@@ -55,94 +108,6 @@
             android:text="@string/more_reset_all"
             android:textColor="@color/accent_coral"
             android:textSize="11sp" />
-
-    </LinearLayout>
-
-    <!-- Planned AI Studio Tools Status -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_card_surface"
-        android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_ai_bg_cutout"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_status_planned"
-                android:textColor="@color/accent_violet_soft"
-                android:textSize="11sp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_ai_upscale"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_status_planned"
-                android:textColor="@color/accent_violet_soft"
-                android:textSize="11sp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_ai_retouch"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:text="@string/more_status_planned"
-                android:textColor="@color/accent_violet_soft"
-                android:textSize="11sp" />
-
-        </LinearLayout>
 
     </LinearLayout>
 

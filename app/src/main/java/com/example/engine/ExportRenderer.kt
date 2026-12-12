@@ -135,14 +135,28 @@ object ExportRenderer {
         @DrawableRes sourceDrawableRes: Int?,
         cachedSourceFilePath: String?,
         snapshot: EditorSnapshot,
-        settings: ExportSettings
+        settings: ExportSettings,
+        isBlankProject: Boolean = false,
+        blankWidth: Int = 1080,
+        blankHeight: Int = 1080,
+        blankBackgroundColor: Int = Color.TRANSPARENT
     ): Result<RenderedExportFrame> = runCatching {
-        val fullSource = ImageLoaderHelper.loadFullResolution(
-            context = context,
-            uri = sourceUri,
-            drawableRes = sourceDrawableRes,
-            cachedFilePath = cachedSourceFilePath
-        ).getOrThrow()
+        val fullSource = if (sourceUri == null && (sourceDrawableRes == null || sourceDrawableRes == 0) && cachedSourceFilePath.isNullOrBlank()) {
+            if (!isBlankProject) throw ImageDecodeException("No image source specified")
+            ImageLoaderHelper.createBlankCanvasBitmap(
+                targetWidth = blankWidth,
+                targetHeight = blankHeight,
+                backgroundColor = blankBackgroundColor,
+                maxDimCap = 4096
+            )
+        } else {
+            ImageLoaderHelper.loadFullResolution(
+                context = context,
+                uri = sourceUri,
+                drawableRes = sourceDrawableRes,
+                cachedFilePath = cachedSourceFilePath
+            ).getOrThrow()
+        }
 
         try {
             val flattenedPath = snapshot.flattenedImagePath
@@ -151,9 +165,13 @@ object ExportRenderer {
                 android.graphics.BitmapFactory.decodeFile(flattenedPath, opts)
                 if (opts.outWidth > 0 && opts.outHeight > 0) {
                     opts.outWidth to opts.outHeight
+                } else if (isBlankProject && blankWidth > 0 && blankHeight > 0) {
+                    blankWidth to blankHeight
                 } else {
                     fullSource.width to fullSource.height
                 }
+            } else if (isBlankProject && blankWidth > 0 && blankHeight > 0) {
+                blankWidth to blankHeight
             } else {
                 fullSource.width to fullSource.height
             }

@@ -23,6 +23,7 @@ import com.example.model.TextOverlayLayer
 import com.example.ui.editor.ColorPickerDialogHelper
 import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
+import com.example.ui.editor.setSnappedValue
 import com.example.ui.editor.EyedropperTarget
 import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.FontAdapter
@@ -332,16 +333,16 @@ class TextStudioPanelController(
         b.sliderTextOpacity.isEnabled = text != null
 
         if (text != null) {
-            b.sliderTextSize.value = text.fontSizeSp.coerceIn(12f, 96f)
+            b.sliderTextSize.setSnappedValue(text.fontSizeSp)
             b.tvTextSizeValue.text = "${text.fontSizeSp.roundToInt()}sp"
             val ls = (text.letterSpacing * 100f).roundToInt().coerceIn(-10, 60)
-            b.sliderLetterSpacing.value = ls.toFloat()
+            b.sliderLetterSpacing.setSnappedValue(ls.toFloat())
             b.tvLetterSpacingValue.text = "${ls}%"
             val lh = (text.lineSpacingMult * 100f).roundToInt().coerceIn(80, 220)
-            b.sliderLineSpacing.value = lh.toFloat()
+            b.sliderLineSpacing.setSnappedValue(lh.toFloat())
             b.tvLineSpacingValue.text = "${lh}%"
             val op = (text.opacity * 100f).roundToInt().coerceIn(10, 100)
-            b.sliderTextOpacity.value = op.toFloat()
+            b.sliderTextOpacity.setSnappedValue(op.toFloat())
             b.tvTextOpacityValue.text = "${op}%"
 
             stylePill(b.btnTextBold, text.isBold)
@@ -419,10 +420,10 @@ class TextStudioPanelController(
         val g = text?.gradient ?: TextGradientConfig()
         stylePill(c.btnGradLinear, !g.isRadial)
         stylePill(c.btnGradRadial, g.isRadial)
-        c.sliderGradAngle.value = g.angleDegrees.coerceIn(0f, 360f)
+        c.sliderGradAngle.setSnappedValue(g.angleDegrees)
         c.tvGradAngleValue.text = "${g.angleDegrees.roundToInt()}°"
         val posPct = (g.centerX * 100f).roundToInt().coerceIn(10, 90)
-        c.sliderGradPosition.value = posPct.toFloat()
+        c.sliderGradPosition.setSnappedValue(posPct.toFloat())
         c.tvGradPositionValue.text = "${posPct}%"
 
         rebuildGradientStopChips(g)
@@ -462,19 +463,19 @@ class TextStudioPanelController(
         val cp = binding.sectionCurvePos
         curveModePills.forEach { (m, tv) -> stylePill(tv, text?.curve?.mode == m) }
         if (text != null) {
-            cp.sliderCurvature.value = text.curve.curvature.coerceIn(5f, 100f)
+            cp.sliderCurvature.setSnappedValue(text.curve.curvature)
             cp.tvCurvatureVal.text = "${text.curve.curvature.roundToInt()}%"
             val sx = (text.curve.scaleX * 100f).roundToInt().coerceIn(50, 180)
-            cp.sliderTextStretchX.value = sx.toFloat()
+            cp.sliderTextStretchX.setSnappedValue(sx.toFloat())
             cp.tvTextStretchXVal.text = "${sx}%"
             val sy = (text.curve.scaleY * 100f).roundToInt().coerceIn(50, 180)
-            cp.sliderTextStretchY.value = sy.toFloat()
+            cp.sliderTextStretchY.setSnappedValue(sy.toFloat())
             cp.tvTextStretchYVal.text = "${sy}%"
 
-            cp.sliderTextRotation.value = text.rotationDegrees.coerceIn(-180f, 180f)
+            cp.sliderTextRotation.setSnappedValue(text.rotationDegrees)
             cp.tvTextRotationVal.text = "${text.rotationDegrees.roundToInt()}°"
             val sc = (text.scale * 100f).roundToInt().coerceIn(40, 250)
-            cp.sliderTextScale.value = sc.toFloat()
+            cp.sliderTextScale.setSnappedValue(sc.toFloat())
             cp.tvTextScaleVal.text = "${sc}%"
         }
     }

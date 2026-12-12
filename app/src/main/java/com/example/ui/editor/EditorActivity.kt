@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.MotionEvent
@@ -28,13 +29,20 @@ import com.example.data.HomeCatalog
 import com.example.data.StickerCatalog
 import com.example.data.StickerLibraryRepository
 import com.example.databinding.ActivityEditorBinding
+import com.example.engine.EditorSessionManager
 import com.example.engine.FontManager
+import com.example.engine.ImageExportManager
+import com.example.engine.PixoraProjectRepository
 import com.example.model.AdjustmentType
 import com.example.model.BackgroundGradientPreset
 import com.example.model.BackgroundMode
 import com.example.model.CropAspectRatio
 import com.example.model.EditorToolType
 import com.example.model.FilterPreset
+import com.example.model.PixoraCanvasPreset
+import com.example.model.PixoraProjectConfig
+import com.example.model.PixoraProjectConstants
+import com.example.model.VisualEffectType
 import com.example.ui.editor.adapters.AdjustmentChipAdapter
 import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.CropRatioAdapter
@@ -52,9 +60,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
-class EditorActivity : AppCompatActivity() {
+class EditorActivity : AppCompatActivity(), CanvasSetupBottomSheet.Listener {
 
     private lateinit var binding: ActivityEditorBinding
     private val viewModel: EditorViewModel by viewModels()
@@ -136,14 +145,43 @@ class EditorActivity : AppCompatActivity() {
             }
         }
 
-    private val pickOverlayImageLauncher =
-        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-            if (uri == null) {
+    private val pickOverlayImagesLauncher =
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris: List<Uri> ->
+            if (uris.isEmpty()) {
                 Snackbar.make(binding.root, R.string.picker_cancelled, Snackbar.LENGTH_SHORT).show()
                 return@registerForActivityResult
             }
-            takeBestEffortPersistablePermission(uri)
-            viewModel.addImageOverlayLayer(this, uri)
+            uris.forEach { takeBestEffortPersistablePermission(it) }
+            viewModel.addMultipleImageOverlayLayers(this, uris) { addedCount ->
+                val msg = if (addedCount > 0) {
+                    getString(R.string.import_images_added, addedCount)
+                } else {
+                    getString(R.string.import_images_failed)
+                }
+                Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+            }
+        }
+
+    private val saveProjectLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument(PixoraProjectConstants.PROJECT_MIME_TYPE)) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            val project = viewModel.buildProjectDocument(this) ?: return@registerForActivityResult
+            lifecycleScope.launch {
+                val res = PixoraProjectRepository.saveProjectToUri(this@EditorActivity, uri, project)
+                res.onSuccess {
+                    Snackbar.make(
+                        binding.root,
+                        getString(R.string.project_save_success, project.projectName),
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Snackbar.make(
+                        binding.root,
+                        getString(R.string.export_error_generic, err.message ?: "Save failed"),
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
 
     private val exportStudioLauncher =
@@ -198,13 +236,58 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent) {
+        val toolName = intent.getStringExtra(EXTRA_INITIAL_TOOL)
+        val initialTool = toolName?.let { runCatching { EditorToolType.valueOf(it) }.getOrNull() }
+        pendingInitialTool = initialTool
+
+        val pendingProject = EditorSessionManager.consumePendingProjectLaunch()
+        if (pendingProject != null) {
+            viewModel.loadPixoraProject(this, pendingProject, initialTool)
+            return
+        }
+
+        val projectFilePath = intent.getStringExtra(EXTRA_PIXORA_PROJECT_FILE)
+        if (!projectFilePath.isNullOrBlank()) {
+            lifecycleScope.launch {
+                val loaded = PixoraProjectRepository.loadProjectFromFile(this@EditorActivity, File(projectFilePath))
+                loaded.onSuccess { proj ->
+                    viewModel.loadPixoraProject(this@EditorActivity, proj, initialTool)
+                }.onFailure { err ->
+                    Snackbar.make(
+                        binding.root,
+                        getString(R.string.project_import_failed, err.message ?: "Error"),
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }
+            }
+            return
+        }
+
+        if (intent.getBooleanExtra(EXTRA_IS_BLANK_PROJECT, false)) {
+            val w = intent.getIntExtra(EXTRA_CANVAS_WIDTH, 1080).coerceIn(64, 8192)
+            val h = intent.getIntExtra(EXTRA_CANVAS_HEIGHT, 1080).coerceIn(64, 8192)
+            val bgColor = intent.getIntExtra(EXTRA_CANVAS_BG_COLOR, Color.TRANSPARENT)
+            val isTransparent = intent.getBooleanExtra(EXTRA_CANVAS_TRANSPARENT, bgColor == Color.TRANSPARENT)
+            val name = intent.getStringExtra(EXTRA_PROJECT_NAME).orEmpty().ifBlank { getString(R.string.canvas_name_hint) }
+            val preset = PixoraCanvasPreset.entries.firstOrNull {
+                it != PixoraCanvasPreset.CUSTOM && it.defaultWidth == w && it.defaultHeight == h
+            } ?: PixoraCanvasPreset.CUSTOM
+            val config = PixoraProjectConfig(
+                projectName = name,
+                canvasWidth = w,
+                canvasHeight = h,
+                preset = preset,
+                backgroundColor = bgColor,
+                isTransparentBackground = isTransparent
+            )
+            viewModel.startBlankProject(this, config, initialTool)
+            return
+        }
+
         val uriString = intent.dataString ?: intent.getStringExtra(EXTRA_IMAGE_URI)
         val uri = uriString?.let { Uri.parse(it) }
         val drawableRes = intent.getIntExtra(EXTRA_DRAWABLE_RES, 0).takeIf { it != 0 }
-        val toolName = intent.getStringExtra(EXTRA_INITIAL_TOOL)
-        val initialTool = toolName?.let { runCatching { EditorToolType.valueOf(it) }.getOrNull() }
 
-        pendingInitialTool = initialTool
         viewModel.initializeSession(
             context = this,
             uri = uri,
@@ -252,6 +335,8 @@ class EditorActivity : AppCompatActivity() {
         }
 
         binding.btnEditorPickPhoto.setOnClickListener { launchMainPhotoPicker() }
+        binding.btnEmptyImportImages.setOnClickListener { launchMultiImageOverlayPicker() }
+        binding.btnEmptyCanvasSize.setOnClickListener { openCanvasSetupSheet() }
     }
 
     private fun setupCanvas() {
@@ -315,11 +400,17 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun setupBottomTools() {
-        // IMPORTANT: Tool buttons NEVER launch the Gallery. They always open their own tool panel.
         toolAdapter = EditorToolAdapter(EditorToolType.entries) { tool ->
             if (!viewModel.uiState.value.hasImage && tool != EditorToolType.MORE) {
                 pendingInitialTool = tool
                 Snackbar.make(binding.root, R.string.editor_no_photo_title, Snackbar.LENGTH_SHORT).show()
+                return@EditorToolAdapter
+            }
+            if (tool == EditorToolType.IMPORT_IMAGE) {
+                if (viewModel.uiState.value.activeTool != null) {
+                    viewModel.closeActiveToolPanel(commit = true)
+                }
+                launchMultiImageOverlayPicker()
                 return@EditorToolAdapter
             }
             viewModel.selectTool(tool)
@@ -505,9 +596,7 @@ class EditorActivity : AppCompatActivity() {
             binding = binding.panelLayers,
             viewModel = viewModel,
             onOpenImagePicker = {
-                pickOverlayImageLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                launchMultiImageOverlayPicker()
             }
         )
         layersPanelController.setup()
@@ -515,6 +604,18 @@ class EditorActivity : AppCompatActivity() {
 
     private fun setupMoreToolsPanel() {
         val p = binding.panelMoreTools
+        p.btnMoreImportImages.setOnClickListener {
+            viewModel.closeActiveToolPanel(commit = true)
+            launchMultiImageOverlayPicker()
+        }
+        p.btnMoreSaveProject.setOnClickListener {
+            viewModel.closeActiveToolPanel(commit = true)
+            launchSaveProjectFlow()
+        }
+        p.btnMoreCanvasSize.setOnClickListener {
+            viewModel.closeActiveToolPanel(commit = true)
+            openCanvasSetupSheet()
+        }
         p.btnMoreFitScreen.setOnClickListener {
             binding.editorCanvas.fitToScreen()
             viewModel.closeActiveToolPanel(commit = false)
@@ -529,6 +630,49 @@ class EditorActivity : AppCompatActivity() {
         p.btnMoreClose.setOnClickListener {
             viewModel.closeActiveToolPanel(commit = false)
         }
+    }
+
+    private fun launchMultiImageOverlayPicker() {
+        pickOverlayImagesLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    private fun launchSaveProjectFlow() {
+        val state = viewModel.uiState.value
+        if (!state.hasImage) return
+        viewModel.saveWorkspaceProject(this)
+        val safeBase = ImageExportManager.sanitizeFileName(state.projectName).ifBlank { "pixora_project" }
+        saveProjectLauncher.launch("$safeBase.${PixoraProjectConstants.PROJECT_FILE_EXTENSION}")
+    }
+
+    private fun openCanvasSetupSheet() {
+        val state = viewModel.uiState.value
+        if (!state.hasImage) return
+        if (supportFragmentManager.findFragmentByTag(CanvasSetupBottomSheet.TAG) != null) return
+        CanvasSetupBottomSheet.newInstance(
+            projectName = state.projectName,
+            width = state.originalWidth.coerceAtLeast(1080),
+            height = state.originalHeight.coerceAtLeast(1080),
+            backgroundColor = state.canvasBackgroundColor,
+            isTransparent = state.isTransparentCanvas
+        ).show(supportFragmentManager, CanvasSetupBottomSheet.TAG)
+    }
+
+    override fun onUpdateCanvasConfig(
+        width: Int,
+        height: Int,
+        backgroundColor: Int,
+        isTransparent: Boolean,
+        projectName: String
+    ) {
+        viewModel.updateBlankCanvasConfig(
+            canvasWidth = width,
+            canvasHeight = height,
+            backgroundColor = backgroundColor,
+            isTransparent = isTransparent,
+            projectName = projectName
+        )
     }
 
     private fun showTextInputDialog(isEditing: Boolean, initial: String) {
@@ -585,6 +729,25 @@ class EditorActivity : AppCompatActivity() {
             binding.emptyPhotoState.visibility = View.GONE
         }
 
+        val showBlankEmpty = state.isEmptyCanvas &&
+            state.activeTool == null &&
+            !state.isLoading &&
+            !state.isComparingBefore
+        binding.emptyBlankCanvasOverlay.visibility = if (showBlankEmpty) View.VISIBLE else View.GONE
+        if (showBlankEmpty) {
+            val bgLabel = if (state.isTransparentCanvas) {
+                getString(R.string.canvas_bg_transparent)
+            } else {
+                state.projectName
+            }
+            binding.tvEmptyCanvasSubtitle.text = getString(
+                R.string.empty_canvas_dims_format,
+                state.originalWidth,
+                state.originalHeight,
+                bgLabel
+            )
+        }
+
         // Toolbar controls
         updateToolbarIconState(binding.btnUndo, state.canUndo)
         updateToolbarIconState(binding.btnRedo, state.canRedo)
@@ -602,6 +765,8 @@ class EditorActivity : AppCompatActivity() {
 
         val isCropMode = state.activeTool == EditorToolType.CROP && !state.isComparingBefore
         binding.editorCanvas.gesturesEnabled = !isCropMode
+        binding.editorCanvas.showTransparentCheckerboard = state.isTransparentCanvas
+        binding.editorCanvas.drawCanvasFrame = state.isBlankProject
 
         if (displayBitmap != null && !displayBitmap.isRecycled) {
             val enteringCrop = isCropMode && !lastLoadedCropToolState
@@ -647,7 +812,7 @@ class EditorActivity : AppCompatActivity() {
             activeFx != null && (state.isMaskEditing || (activeFx.enabled && activeFx.type.supportsPositioning))
         binding.tvMaskModeBadge.visibility =
             if (state.hasImage && state.isMaskEditing && !state.isComparingBefore) View.VISIBLE else View.GONE
-        if (showMaskCanvas && activeFx != null) {
+        if (showMaskCanvas) {
             binding.maskCanvas.visibility = View.VISIBLE
             binding.maskCanvas.setMaskState(
                 bounds = bounds,
@@ -659,7 +824,8 @@ class EditorActivity : AppCompatActivity() {
                 hardness = state.maskHardness,
                 flow = state.maskFlow,
                 centerX = activeFx.params.centerX,
-                centerY = activeFx.params.centerY
+                centerY = activeFx.params.centerY,
+                lockCenterX = activeFx.type == VisualEffectType.TILT_SHIFT
             )
         } else {
             binding.maskCanvas.visibility = View.GONE
@@ -729,7 +895,7 @@ class EditorActivity : AppCompatActivity() {
                     binding.panelAdjust.tvAdjustmentValue.text = value.roundToInt().toString()
                     binding.panelAdjust.sliderAdjustment.valueFrom = sel.min
                     binding.panelAdjust.sliderAdjustment.valueTo = sel.max
-                    binding.panelAdjust.sliderAdjustment.value = value.coerceIn(sel.min, sel.max)
+                    binding.panelAdjust.sliderAdjustment.setSnappedValue(value)
                     adjustmentAdapter.updateSelection(sel, state.workingSnapshot.adjustments)
                 }
 
@@ -737,7 +903,7 @@ class EditorActivity : AppCompatActivity() {
                     val deg = state.workingSnapshot.transform.straightenDegrees.roundToInt()
                     binding.panelCrop.tvStraightenDegrees.text =
                         getString(R.string.crop_degrees_format, deg)
-                    binding.panelCrop.sliderStraighten.value = deg.toFloat().coerceIn(-45f, 45f)
+                    binding.panelCrop.sliderStraighten.setSnappedValue(deg.toFloat())
                     cropRatioAdapter.setSelected(state.workingSnapshot.transform.aspectRatio)
                 }
 
@@ -764,7 +930,7 @@ class EditorActivity : AppCompatActivity() {
                     binding.panelFilters.tvFilterIntensityValue.text =
                         getString(R.string.percent_format, filter.intensity.roundToInt())
                     binding.panelFilters.sliderFilterIntensity.isEnabled = filter.preset != FilterPreset.ORIGINAL
-                    binding.panelFilters.sliderFilterIntensity.value = filter.intensity.coerceIn(0f, 100f)
+                    binding.panelFilters.sliderFilterIntensity.setSnappedValue(filter.intensity)
                 }
 
                 EditorToolType.EFFECTS, EditorToolType.BLUR -> effectsStudioController.render(state)
@@ -778,7 +944,7 @@ class EditorActivity : AppCompatActivity() {
                 EditorToolType.BACKGROUND -> {
                     val bg = state.workingSnapshot.background
                     val p = binding.panelBackground
-                    p.sliderBgPadding.value = bg.paddingPercent.coerceIn(0f, 25f)
+                    p.sliderBgPadding.setSnappedValue(bg.paddingPercent)
                     p.tvBgPaddingValue.text = getString(R.string.percent_format, bg.paddingPercent.roundToInt())
                     styleTogglePill(p.btnBgNone, bg.mode == BackgroundMode.NONE)
                     val swatchSel = when (bg.mode) {
@@ -851,6 +1017,11 @@ class EditorActivity : AppCompatActivity() {
                 .setTitle(R.string.editor_discard_title)
                 .setMessage(R.string.editor_discard_message)
                 .setPositiveButton(R.string.editor_discard_confirm) { _, _ -> finish() }
+                .setNeutralButton(R.string.project_save_cta) { _, _ ->
+                    viewModel.saveWorkspaceProject(this) {
+                        finish()
+                    }
+                }
                 .setNegativeButton(R.string.editor_keep_editing, null)
                 .show()
         } else {
@@ -862,7 +1033,44 @@ class EditorActivity : AppCompatActivity() {
         private const val EXTRA_IMAGE_URI = "extra_editor_image_uri"
         private const val EXTRA_DRAWABLE_RES = "extra_editor_drawable_res"
         private const val EXTRA_INITIAL_TOOL = "extra_editor_initial_tool"
+        private const val EXTRA_IS_BLANK_PROJECT = "extra_editor_is_blank_project"
+        private const val EXTRA_CANVAS_WIDTH = "extra_editor_canvas_width"
+        private const val EXTRA_CANVAS_HEIGHT = "extra_editor_canvas_height"
+        private const val EXTRA_CANVAS_BG_COLOR = "extra_editor_canvas_bg_color"
+        private const val EXTRA_CANVAS_TRANSPARENT = "extra_editor_canvas_transparent"
+        private const val EXTRA_PROJECT_NAME = "extra_editor_project_name"
+        private const val EXTRA_PIXORA_PROJECT_FILE = "extra_editor_pixora_project_file"
         private const val TAG_EXPORT_SHEET = "export_bottom_sheet"
+
+        fun createBlankProjectIntent(
+            context: Context,
+            config: PixoraProjectConfig,
+            initialTool: EditorToolType? = null
+        ): Intent = Intent(context, EditorActivity::class.java).apply {
+            putExtra(EXTRA_IS_BLANK_PROJECT, true)
+            putExtra(EXTRA_PROJECT_NAME, config.projectName)
+            putExtra(EXTRA_CANVAS_WIDTH, config.canvasWidth)
+            putExtra(EXTRA_CANVAS_HEIGHT, config.canvasHeight)
+            putExtra(EXTRA_CANVAS_BG_COLOR, config.backgroundColor)
+            putExtra(EXTRA_CANVAS_TRANSPARENT, config.isTransparentBackground)
+            initialTool?.let { putExtra(EXTRA_INITIAL_TOOL, it.name) }
+        }
+
+        fun createPendingProjectIntent(
+            context: Context,
+            initialTool: EditorToolType? = null
+        ): Intent = Intent(context, EditorActivity::class.java).apply {
+            initialTool?.let { putExtra(EXTRA_INITIAL_TOOL, it.name) }
+        }
+
+        fun createProjectFileIntent(
+            context: Context,
+            filePath: String,
+            initialTool: EditorToolType? = null
+        ): Intent = Intent(context, EditorActivity::class.java).apply {
+            putExtra(EXTRA_PIXORA_PROJECT_FILE, filePath)
+            initialTool?.let { putExtra(EXTRA_INITIAL_TOOL, it.name) }
+        }
 
         fun createUriIntent(
             context: Context,

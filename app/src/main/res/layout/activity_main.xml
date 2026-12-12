@@ -144,7 +144,7 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- PRIMARY ACTION: START EDITING GRADIENT CTA -->
+            <!-- PRIMARY ACTION: NEW PROJECT GRADIENT CTA -->
             <LinearLayout
                 android:id="@+id/btnStartEditing"
                 android:layout_width="match_parent"
@@ -153,22 +153,24 @@
                 android:layout_marginTop="@dimen/space_md"
                 android:background="@drawable/bg_gradient_cta_ripple"
                 android:clickable="true"
+                android:contentDescription="@string/new_project_cta"
                 android:focusable="true"
                 android:gravity="center"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:tag="home_new_project_button">
 
                 <ImageView
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:importantForAccessibility="no"
-                    android:src="@drawable/ic_wand_spark" />
+                    android:src="@drawable/ic_project_new" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:fontFamily="@font/plus_jakarta_sans"
-                    android:text="@string/start_editing"
+                    android:text="@string/new_project_cta"
                     android:textColor="@color/text_on_accent"
                     android:textSize="@dimen/text_cta"
                     android:textStyle="bold" />
@@ -386,10 +388,11 @@
             android:layout_height="56dp"
             android:layout_weight="1"
             android:clickable="true"
-            android:contentDescription="@string/cd_pick_photo"
+            android:contentDescription="@string/new_project_cta"
             android:focusable="true"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:tag="nav_create_project_button">
 
             <FrameLayout
                 android:layout_width="@dimen/create_fab_size"

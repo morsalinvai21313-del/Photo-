@@ -18,6 +18,7 @@ import com.example.ui.editor.ColorPickerDialogHelper
 import com.example.ui.editor.EditorViewModel
 import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.SwatchOption
+import com.example.ui.editor.setSnappedValue
 import kotlin.math.roundToInt
 
 class TextEffectsBinder(
@@ -339,15 +340,15 @@ class TextEffectsBinder(
                 bgColorAdapter.submitOptions(solidSwatches, SwatchOption.SolidColor(tBg.solidColor))
             }
             val opPct = (tBg.opacity * 100f).roundToInt().coerceIn(10, 100)
-            bg.sliderTextBgOpacity.value = opPct.toFloat()
+            bg.sliderTextBgOpacity.setSnappedValue(opPct.toFloat())
             bg.tvTextBgOpacityVal.text = "${opPct}%"
-            bg.sliderTextBgRadius.value = tBg.cornerRadiusDp.coerceIn(0f, 40f)
+            bg.sliderTextBgRadius.setSnappedValue(tBg.cornerRadiusDp)
             bg.tvTextBgRadiusVal.text = "${tBg.cornerRadiusDp.roundToInt()}"
-            bg.sliderTextBgPadding.value = tBg.paddingDp.coerceIn(4f, 48f)
+            bg.sliderTextBgPadding.setSnappedValue(tBg.paddingDp)
             bg.tvTextBgPaddingVal.text = "${tBg.paddingDp.roundToInt()}"
-            bg.sliderTextBgBorderWidth.value = tBg.borderWidth.coerceIn(0f, 16f)
+            bg.sliderTextBgBorderWidth.setSnappedValue(tBg.borderWidth)
             bg.tvTextBgBorderWidthVal.text = "${tBg.borderWidth.roundToInt()}px"
-            bg.sliderTextBgRotation.value = tBg.rotationOffsetDegrees.coerceIn(-45f, 45f)
+            bg.sliderTextBgRotation.setSnappedValue(tBg.rotationOffsetDegrees)
             bg.tvTextBgRotationVal.text = "${tBg.rotationOffsetDegrees.roundToInt()}°"
         }
 
@@ -357,15 +358,15 @@ class TextEffectsBinder(
         shadowColorAdapter.submitOptions(solidSwatches, tSh?.let { SwatchOption.SolidColor(it.colorInt) })
         if (tSh != null) {
             val opPct = (tSh.opacity * 100f).roundToInt().coerceIn(5, 100)
-            sh.sliderShadowOpacity.value = opPct.toFloat()
+            sh.sliderShadowOpacity.setSnappedValue(opPct.toFloat())
             sh.tvShadowOpacityVal.text = "${opPct}%"
-            sh.sliderShadowBlur.value = tSh.blurRadius.coerceIn(0f, 36f)
+            sh.sliderShadowBlur.setSnappedValue(tSh.blurRadius)
             sh.tvShadowBlurVal.text = "${tSh.blurRadius.roundToInt()}"
-            sh.sliderShadowDistance.value = tSh.distance.coerceIn(0f, 40f)
+            sh.sliderShadowDistance.setSnappedValue(tSh.distance)
             sh.tvShadowDistVal.text = "${tSh.distance.roundToInt()}"
-            sh.sliderShadowAngle.value = tSh.angleDegrees.coerceIn(0f, 360f)
+            sh.sliderShadowAngle.setSnappedValue(tSh.angleDegrees)
             sh.tvShadowAngleVal.text = "${tSh.angleDegrees.roundToInt()}°"
-            sh.sliderShadowSpread.value = tSh.spread.coerceIn(0f, 18f)
+            sh.sliderShadowSpread.setSnappedValue(tSh.spread)
             sh.tvShadowSpreadVal.text = "${tSh.spread.roundToInt()}"
         }
 
@@ -374,16 +375,16 @@ class TextEffectsBinder(
         stylePill(t3d.btn3DEnable, d3?.enabled == true)
         stylePill(t3d.btn3DShadowToggle, d3?.shadowEnabled == true)
         if (d3 != null) {
-            t3d.slider3DDepth.value = d3.depth.coerceIn(1f, 45f)
+            t3d.slider3DDepth.setSnappedValue(d3.depth)
             t3d.tv3DDepthVal.text = "${d3.depth.roundToInt()}"
-            t3d.slider3DAngle.value = d3.angleDegrees.coerceIn(0f, 360f)
+            t3d.slider3DAngle.setSnappedValue(d3.angleDegrees)
             t3d.tv3DAngleVal.text = "${d3.angleDegrees.roundToInt()}°"
             val hiPct = (d3.highlightIntensity * 100f).roundToInt().coerceIn(0, 100)
-            t3d.slider3DHighlight.value = hiPct.toFloat()
+            t3d.slider3DHighlight.setSnappedValue(hiPct.toFloat())
             t3d.tv3DHighlightVal.text = "${hiPct}%"
-            t3d.slider3DPerspX.value = d3.perspectiveX.coerceIn(-35f, 35f)
+            t3d.slider3DPerspX.setSnappedValue(d3.perspectiveX)
             t3d.tv3DPerspXVal.text = "${d3.perspectiveX.roundToInt()}°"
-            t3d.slider3DPerspY.value = d3.perspectiveY.coerceIn(-35f, 35f)
+            t3d.slider3DPerspY.setSnappedValue(d3.perspectiveY)
             t3d.tv3DPerspYVal.text = "${d3.perspectiveY.roundToInt()}°"
         }
 
@@ -391,18 +392,18 @@ class TextEffectsBinder(
         val tEm = text?.emboss
         embossModePills.forEach { (m, tv) -> stylePill(tv, tEm?.mode == m) }
         if (tEm != null) {
-            em.sliderEmbossAngle.value = tEm.directionDegrees.coerceIn(0f, 360f)
+            em.sliderEmbossAngle.setSnappedValue(tEm.directionDegrees)
             em.tvEmbossAngleVal.text = "${tEm.directionDegrees.roundToInt()}°"
             val intPct = (tEm.intensity * 100f).roundToInt().coerceIn(10, 100)
-            em.sliderEmbossIntensity.value = intPct.toFloat()
+            em.sliderEmbossIntensity.setSnappedValue(intPct.toFloat())
             em.tvEmbossIntensityVal.text = "${intPct}%"
-            em.sliderEmbossDepth.value = tEm.depth.coerceIn(1f, 18f)
+            em.sliderEmbossDepth.setSnappedValue(tEm.depth)
             em.tvEmbossDepthVal.text = "${tEm.depth.roundToInt()}"
             val relPct = (tEm.reliefStrength * 100f).roundToInt().coerceIn(10, 100)
-            em.sliderEmbossRelief.value = relPct.toFloat()
+            em.sliderEmbossRelief.setSnappedValue(relPct.toFloat())
             em.tvEmbossReliefVal.text = "${relPct}%"
             val conPct = (tEm.surfaceContrast * 100f).roundToInt().coerceIn(10, 100)
-            em.sliderEmbossContrast.value = conPct.toFloat()
+            em.sliderEmbossContrast.setSnappedValue(conPct.toFloat())
             em.tvEmbossContrastVal.text = "${conPct}%"
         }
 
@@ -416,7 +417,7 @@ class TextEffectsBinder(
             } else {
                 outlineColorAdapter.submitOptions(solidSwatches, SwatchOption.SolidColor(tOut.colorInt))
             }
-            og.sliderOutlineWidth.value = tOut.width.coerceIn(1f, 20f)
+            og.sliderOutlineWidth.setSnappedValue(tOut.width)
             og.tvOutlineWidthVal.text = "${tOut.width.roundToInt()}px"
         }
 
@@ -426,13 +427,13 @@ class TextEffectsBinder(
         stylePill(og.btnGlowSoftToggle, tGlow?.isSoftGlow == true)
         glowColorAdapter.submitOptions(solidSwatches, tGlow?.let { SwatchOption.SolidColor(it.colorInt) })
         if (tGlow != null) {
-            og.sliderGlowRadius.value = tGlow.radius.coerceIn(2f, 40f)
+            og.sliderGlowRadius.setSnappedValue(tGlow.radius)
             og.tvGlowRadiusVal.text = "${tGlow.radius.roundToInt()}"
             val gInt = (tGlow.intensity * 100f).roundToInt().coerceIn(10, 100)
-            og.sliderGlowIntensity.value = gInt.toFloat()
+            og.sliderGlowIntensity.setSnappedValue(gInt.toFloat())
             og.tvGlowIntensityVal.text = "${gInt}%"
             val gOp = (tGlow.opacity * 100f).roundToInt().coerceIn(10, 100)
-            og.sliderGlowOpacity.value = gOp.toFloat()
+            og.sliderGlowOpacity.setSnappedValue(gOp.toFloat())
             og.tvGlowOpacityVal.text = "${gOp}%"
         }
     }

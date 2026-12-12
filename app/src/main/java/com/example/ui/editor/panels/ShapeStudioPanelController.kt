@@ -18,6 +18,7 @@ import com.example.model.StrokeStyleMode
 import com.example.ui.editor.ColorPickerDialogHelper
 import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
+import com.example.ui.editor.setSnappedValue
 import com.example.ui.editor.EyedropperTarget
 import com.example.ui.editor.adapters.ColorSwatchAdapter
 import com.example.ui.editor.adapters.ShapeAdapter
@@ -538,7 +539,7 @@ class ShapeStudioPanelController(
         try {
             if (shape != null) {
                 val opPct = (shape.opacity * 100f).roundToInt().coerceIn(10, 100)
-                binding.sliderShapeOpacityQuick.value = opPct.toFloat()
+                binding.sliderShapeOpacityQuick.setSnappedValue(opPct.toFloat())
                 binding.tvShapeOpacityQuickVal.text = "${opPct}%"
 
                 stylePill(binding.btnShapeFillSolid, !shape.useGradient)
@@ -552,7 +553,7 @@ class ShapeStudioPanelController(
                 }
                 stylePill(binding.btnShapeGradLinear, !shape.gradient.isRadial)
                 stylePill(binding.btnShapeGradRadial, shape.gradient.isRadial)
-                binding.sliderShapeGradAngle.value = shape.gradient.angleDegrees.coerceIn(0f, 360f)
+                binding.sliderShapeGradAngle.setSnappedValue(shape.gradient.angleDegrees)
                 binding.tvShapeGradAngleVal.text = "${shape.gradient.angleDegrees.roundToInt()}°"
 
                 // Stroke
@@ -560,64 +561,64 @@ class ShapeStudioPanelController(
                 stylePill(binding.btnShapeStrokeSolid, shape.strokeStyle == StrokeStyleMode.SOLID)
                 stylePill(binding.btnShapeStrokeDashed, shape.strokeStyle == StrokeStyleMode.DASHED)
                 stylePill(binding.btnShapeStrokeDotted, shape.strokeStyle == StrokeStyleMode.DOTTED)
-                binding.sliderShapeStrokeWidth.value = shape.strokeWidth.coerceIn(0f, 24f)
+                binding.sliderShapeStrokeWidth.setSnappedValue(shape.strokeWidth)
                 binding.tvShapeStrokeWidthVal.text = "${shape.strokeWidth.roundToInt()}px"
                 val cornerPct = (shape.cornerRadiusRatio * 100f).roundToInt().coerceIn(0, 100)
-                binding.sliderShapeCorner.value = cornerPct.toFloat()
+                binding.sliderShapeCorner.setSnappedValue(cornerPct.toFloat())
                 binding.tvShapeCornerVal.text = "${cornerPct}%"
 
                 // Effects: Shadow
                 stylePill(binding.btnShapeShadowToggle, shape.shadow.enabled)
-                binding.sliderShapeShadowBlur.value = shape.shadow.blurRadius.coerceIn(0f, 32f)
+                binding.sliderShapeShadowBlur.setSnappedValue(shape.shadow.blurRadius)
                 binding.tvShapeShadowBlurVal.text = "${shape.shadow.blurRadius.roundToInt()}"
-                binding.sliderShapeShadowDist.value = shape.shadow.distance.coerceIn(0f, 36f)
+                binding.sliderShapeShadowDist.setSnappedValue(shape.shadow.distance)
                 binding.tvShapeShadowDistVal.text = "${shape.shadow.distance.roundToInt()}"
-                binding.sliderShapeShadowAngle.value = shape.shadow.angleDegrees.coerceIn(0f, 360f)
+                binding.sliderShapeShadowAngle.setSnappedValue(shape.shadow.angleDegrees)
                 binding.tvShapeShadowAngleVal.text = "${shape.shadow.angleDegrees.roundToInt()}°"
 
                 // Effects: 3D
                 stylePill(binding.btnShape3DToggle, shape.extrusion3d.enabled)
-                binding.sliderShape3DDepth.value = shape.extrusion3d.depth.coerceIn(1f, 40f)
+                binding.sliderShape3DDepth.setSnappedValue(shape.extrusion3d.depth)
                 binding.tvShape3DDepthVal.text = "${shape.extrusion3d.depth.roundToInt()}"
-                binding.sliderShape3DAngle.value = shape.extrusion3d.angleDegrees.coerceIn(0f, 360f)
+                binding.sliderShape3DAngle.setSnappedValue(shape.extrusion3d.angleDegrees)
                 binding.tvShape3DAngleVal.text = "${shape.extrusion3d.angleDegrees.roundToInt()}°"
-                binding.sliderShape3DTiltX.value = shape.extrusion3d.perspectiveX.coerceIn(-35f, 35f)
+                binding.sliderShape3DTiltX.setSnappedValue(shape.extrusion3d.perspectiveX)
                 binding.tvShape3DTiltXVal.text = "${shape.extrusion3d.perspectiveX.roundToInt()}°"
                 val hi3dPct = (shape.extrusion3d.highlightIntensity * 100f).roundToInt().coerceIn(0, 100)
-                binding.sliderShape3DHighlight.value = hi3dPct.toFloat()
+                binding.sliderShape3DHighlight.setSnappedValue(hi3dPct.toFloat())
                 binding.tvShape3DHighlightVal.text = "${hi3dPct}%"
 
                 // Effects: Emboss
                 embossModeViews.forEach { (m, tv) -> stylePill(tv, shape.emboss.mode == m) }
-                binding.sliderShapeEmbossDepth.value = shape.emboss.depth.coerceIn(1f, 24f)
+                binding.sliderShapeEmbossDepth.setSnappedValue(shape.emboss.depth)
                 binding.tvShapeEmbossDepthVal.text = "${shape.emboss.depth.roundToInt()}"
-                binding.sliderShapeEmbossDir.value = shape.emboss.lightDirectionDegrees.coerceIn(0f, 360f)
+                binding.sliderShapeEmbossDir.setSnappedValue(shape.emboss.lightDirectionDegrees)
                 binding.tvShapeEmbossDirVal.text = "${shape.emboss.lightDirectionDegrees.roundToInt()}°"
                 val embIntPct = (shape.emboss.lightIntensity * 100f).roundToInt().coerceIn(5, 100)
-                binding.sliderShapeEmbossIntensity.value = embIntPct.toFloat()
+                binding.sliderShapeEmbossIntensity.setSnappedValue(embIntPct.toFloat())
                 binding.tvShapeEmbossIntensityVal.text = "${embIntPct}%"
                 val embRelPct = (shape.emboss.reliefStrength * 100f).roundToInt().coerceIn(10, 100)
-                binding.sliderShapeEmbossRelief.value = embRelPct.toFloat()
+                binding.sliderShapeEmbossRelief.setSnappedValue(embRelPct.toFloat())
                 binding.tvShapeEmbossReliefVal.text = "${embRelPct}%"
 
                 // Effects: Bevel
                 stylePill(binding.btnShapeBevelToggle, shape.bevel.enabled)
                 stylePill(binding.btnShapeBevelInner, shape.bevel.enabled && shape.bevel.isInnerBevel)
                 stylePill(binding.btnShapeBevelOuter, shape.bevel.enabled && !shape.bevel.isInnerBevel)
-                binding.sliderShapeBevelSize.value = shape.bevel.bevelSize.coerceIn(1f, 28f)
+                binding.sliderShapeBevelSize.setSnappedValue(shape.bevel.bevelSize)
                 binding.tvShapeBevelSizeVal.text = "${shape.bevel.bevelSize.roundToInt()}"
-                binding.sliderShapeBevelDepth.value = shape.bevel.bevelDepth.coerceIn(1f, 24f)
+                binding.sliderShapeBevelDepth.setSnappedValue(shape.bevel.bevelDepth)
                 binding.tvShapeBevelDepthVal.text = "${shape.bevel.bevelDepth.roundToInt()}"
                 val bevHiPct = (shape.bevel.highlightIntensity * 100f).roundToInt().coerceIn(0, 100)
-                binding.sliderShapeBevelHighlight.value = bevHiPct.toFloat()
+                binding.sliderShapeBevelHighlight.setSnappedValue(bevHiPct.toFloat())
                 binding.tvShapeBevelHighlightVal.text = "${bevHiPct}%"
 
                 // Effects: Glow
                 stylePill(binding.btnShapeOuterGlowToggle, shape.glow.outerEnabled)
                 stylePill(binding.btnShapeInnerGlowToggle, shape.glow.innerEnabled)
-                binding.sliderShapeOuterGlowRadius.value = shape.glow.outerRadius.coerceIn(2f, 48f)
+                binding.sliderShapeOuterGlowRadius.setSnappedValue(shape.glow.outerRadius)
                 binding.tvShapeOuterGlowVal.text = "${shape.glow.outerRadius.roundToInt()}"
-                binding.sliderShapeInnerGlowRadius.value = shape.glow.innerRadius.coerceIn(2f, 36f)
+                binding.sliderShapeInnerGlowRadius.setSnappedValue(shape.glow.innerRadius)
                 binding.tvShapeInnerGlowVal.text = "${shape.glow.innerRadius.roundToInt()}"
 
                 // Effects: Surface Materials & Lighting
@@ -626,27 +627,27 @@ class ShapeStudioPanelController(
                 val softPct = (shape.surface.softLightingIntensity * 100f).roundToInt().coerceIn(0, 100)
                 val gradDPct = (shape.surface.gradientDepthIntensity * 100f).roundToInt().coerceIn(0, 100)
                 val hiSurfPct = (shape.surface.highlightIntensity * 100f).roundToInt().coerceIn(0, 100)
-                binding.sliderShapeMetallic.value = metPct.toFloat()
+                binding.sliderShapeMetallic.setSnappedValue(metPct.toFloat())
                 binding.tvShapeMetallicVal.text = "${metPct}%"
-                binding.sliderShapeGlass.value = glsPct.toFloat()
+                binding.sliderShapeGlass.setSnappedValue(glsPct.toFloat())
                 binding.tvShapeGlassVal.text = "${glsPct}%"
-                binding.sliderShapeSoftLighting.value = softPct.toFloat()
+                binding.sliderShapeSoftLighting.setSnappedValue(softPct.toFloat())
                 binding.tvShapeSoftLightingVal.text = "${softPct}%"
-                binding.sliderShapeGradDepth.value = gradDPct.toFloat()
+                binding.sliderShapeGradDepth.setSnappedValue(gradDPct.toFloat())
                 binding.tvShapeGradDepthVal.text = "${gradDPct}%"
-                binding.sliderShapeHighlight.value = hiSurfPct.toFloat()
+                binding.sliderShapeHighlight.setSnappedValue(hiSurfPct.toFloat())
                 binding.tvShapeHighlightVal.text = "${hiSurfPct}%"
-                binding.sliderShapeSurfaceDir.value = shape.surface.directionalLightDegrees.coerceIn(0f, 360f)
+                binding.sliderShapeSurfaceDir.setSnappedValue(shape.surface.directionalLightDegrees)
                 binding.tvShapeSurfaceDirVal.text = "${shape.surface.directionalLightDegrees.roundToInt()}°"
 
                 // Transform
                 val wPct = (shape.widthRatio * 100f).roundToInt().coerceIn(6, 95)
                 val hPct = (shape.heightRatio * 100f).roundToInt().coerceIn(4, 95)
-                binding.sliderShapeWidth.value = wPct.toFloat()
+                binding.sliderShapeWidth.setSnappedValue(wPct.toFloat())
                 binding.tvShapeWidthVal.text = "${wPct}%"
-                binding.sliderShapeHeight.value = hPct.toFloat()
+                binding.sliderShapeHeight.setSnappedValue(hPct.toFloat())
                 binding.tvShapeHeightVal.text = "${hPct}%"
-                binding.sliderShapeRotation.value = shape.rotationDegrees.coerceIn(-180f, 180f)
+                binding.sliderShapeRotation.setSnappedValue(shape.rotationDegrees)
                 binding.tvShapeRotationVal.text = "${shape.rotationDegrees.roundToInt()}°"
             }
         } finally {

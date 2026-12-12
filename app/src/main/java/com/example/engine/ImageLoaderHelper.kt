@@ -3,17 +3,22 @@ package com.example.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.annotation.DrawableRes
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class ImagePermissionException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -27,9 +32,88 @@ data class LoadedImageData(
     val cachedSourceFilePath: String?
 )
 
+data class ImportedOverlayImage(
+    val cachedPath: String,
+    val width: Int,
+    val height: Int,
+    val hasAlpha: Boolean,
+    val displayName: String
+)
+
 object ImageLoaderHelper {
 
     private const val PREVIEW_MAX_DIM = 1600
+    private const val OVERLAY_MAX_DIM = 2048
+    private const val FULL_RES_MAX_DIM = 4096
+
+    fun createBlankCanvasBitmap(
+        targetWidth: Int,
+        targetHeight: Int,
+        backgroundColor: Int,
+        maxDimCap: Int? = PREVIEW_MAX_DIM
+    ): Bitmap {
+        val safeW = targetWidth.coerceIn(64, 8192)
+        val safeH = targetHeight.coerceIn(64, 8192)
+        val (bmpW, bmpH) = if (maxDimCap != null && max(safeW, safeH) > maxDimCap) {
+            val scale = maxDimCap.toFloat() / max(safeW, safeH).toFloat()
+            (safeW * scale).roundToInt().coerceAtLeast(64) to
+                (safeH * scale).roundToInt().coerceAtLeast(64)
+        } else {
+            safeW to safeH
+        }
+        val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        if (Color.alpha(backgroundColor) > 0) {
+            Canvas(bitmap).drawColor(backgroundColor)
+        } else {
+            bitmap.eraseColor(Color.TRANSPARENT)
+        }
+        return bitmap
+    }
+
+    suspend fun importOverlayImage(
+        context: Context,
+        uri: Uri
+    ): Result<ImportedOverlayImage> = withContext(Dispatchers.IO) {
+        runCatching {
+            val loaded = loadFromUriWithCache(
+                context = context,
+                uri = uri,
+                existingCachePath = null,
+                maxDimension = OVERLAY_MAX_DIM
+            )
+            val bmp = loaded.previewBitmap
+            try {
+                val dir = File(context.cacheDir, "pixora_images").apply { if (!exists()) mkdirs() }
+                val outFile = File(dir, "img_${UUID.randomUUID()}.png")
+                FileOutputStream(outFile).use { out ->
+                    if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        throw ImageDecodeException("Failed to cache imported image layer")
+                    }
+                }
+                val displayName = resolveDisplayName(context, uri)
+                ImportedOverlayImage(
+                    cachedPath = outFile.absolutePath,
+                    width = bmp.width,
+                    height = bmp.height,
+                    hasAlpha = bmp.hasAlpha(),
+                    displayName = displayName
+                )
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+        }
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String {
+        val raw = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            }
+        }.getOrNull()
+        val candidate = raw ?: uri.lastPathSegment ?: "Image Layer"
+        return candidate.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Image Layer"
+    }
 
     suspend fun loadPreview(
         context: Context,
@@ -56,14 +140,29 @@ object ImageLoaderHelper {
         cachedFilePath: String? = null
     ): Result<Bitmap> = withContext(Dispatchers.IO) {
         runCatching {
-            when {
-                uri != null -> loadFromUriWithCache(context, uri, cachedFilePath, maxDimension = null).previewBitmap
-                cachedFilePath != null && File(cachedFilePath).exists() ->
-                    loadFromFile(File(cachedFilePath), maxDimension = null).previewBitmap
-                drawableRes != null && drawableRes != 0 ->
-                    loadFromDrawable(context, drawableRes, maxDimension = null).previewBitmap
-                else -> throw ImageDecodeException("No image source specified")
+            val caps = intArrayOf(FULL_RES_MAX_DIM, 3072, 2048)
+            var lastErr: Throwable? = null
+            for (maxDim in caps) {
+                try {
+                    return@runCatching when {
+                        uri != null -> loadFromUriWithCache(context, uri, cachedFilePath, maxDimension = maxDim).previewBitmap
+                        cachedFilePath != null && File(cachedFilePath).exists() ->
+                            loadFromFile(File(cachedFilePath), maxDimension = maxDim).previewBitmap
+                        drawableRes != null && drawableRes != 0 ->
+                            loadFromDrawable(context, drawableRes, maxDimension = maxDim).previewBitmap
+                        else -> throw ImageDecodeException("No image source specified")
+                    }
+                } catch (oom: OutOfMemoryError) {
+                    lastErr = oom
+                } catch (e: ImageDecodeException) {
+                    if (e.cause is OutOfMemoryError) {
+                        lastErr = e
+                    } else {
+                        throw e
+                    }
+                }
             }
+            throw ImageDecodeException("Image exceeds available memory", lastErr)
         }
     }
 
@@ -379,19 +478,27 @@ object ImageLoaderHelper {
     ): LoadedImageData {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(context.resources, drawableRes, bounds)
-        val sampleSize = if (maxDimension != null && bounds.outWidth > 0) {
+        var sampleSize = if (maxDimension != null && bounds.outWidth > 0) {
             computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
         } else {
             1
         }
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-            inMutable = true
+        var decoded: Bitmap? = null
+        repeat(3) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                decoded = BitmapFactory.decodeResource(context.resources, drawableRes, opts)
+                if (decoded != null) return@repeat
+            } catch (_: OutOfMemoryError) {
+                sampleSize *= 2
+            }
         }
-        val decoded = BitmapFactory.decodeResource(context.resources, drawableRes, opts)
-            ?: throw ImageDecodeException("Failed to decode sample asset")
-        val ensured = ensureSoftwareArgb8888(decoded)
+        val raw = decoded ?: throw ImageDecodeException("Failed to decode sample asset")
+        val ensured = ensureSoftwareArgb8888(raw)
         val finalBitmap = if (maxDimension != null) scaleDownIfNeeded(ensured, maxDimension) else ensured
         return LoadedImageData(
             previewBitmap = finalBitmap,

@@ -29,6 +29,7 @@ import com.example.model.StickerSourceType
 import com.example.ui.editor.ColorPickerDialogHelper
 import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
+import com.example.ui.editor.setSnappedValue
 import com.example.ui.editor.adapters.StickerAdapter
 import com.example.ui.editor.adapters.StickerGridEntry
 import com.example.ui.editor.adapters.StickerPackAdapter
@@ -462,30 +463,30 @@ class StickerStudioPanelController(
 
     private fun renderSelectedEffects(sel: StickerOverlayLayer) {
         val opPct = (sel.opacity * 100f).roundToInt().coerceIn(5, 100)
-        binding.sliderStickerOpacity.value = opPct.toFloat()
+        binding.sliderStickerOpacity.setSnappedValue(opPct.toFloat())
         binding.tvStickerOpacityValue.text = activity.getString(R.string.percent_format, opPct)
 
         stylePill(binding.btnStickerShadowToggle, sel.shadow.enabled)
-        binding.sliderStickerShadowBlur.value = sel.shadow.blurRadius.coerceIn(0f, 36f)
+        binding.sliderStickerShadowBlur.setSnappedValue(sel.shadow.blurRadius)
         binding.tvStickerShadowBlurVal.text = sel.shadow.blurRadius.roundToInt().toString()
-        binding.sliderStickerShadowDist.value = sel.shadow.distance.coerceIn(0f, 40f)
+        binding.sliderStickerShadowDist.setSnappedValue(sel.shadow.distance)
         binding.tvStickerShadowDistVal.text = sel.shadow.distance.roundToInt().toString()
 
         stylePill(binding.btnStickerOuterGlowToggle, sel.glow.outerEnabled)
         stylePill(binding.btnStickerInnerGlowToggle, sel.glow.innerEnabled)
-        binding.sliderStickerGlowRadius.value = sel.glow.outerRadius.coerceIn(2f, 40f)
+        binding.sliderStickerGlowRadius.setSnappedValue(sel.glow.outerRadius)
         binding.tvStickerGlowRadiusVal.text = sel.glow.outerRadius.roundToInt().toString()
 
         stylePill(binding.btnStickerOutlineToggle, sel.outline.enabled)
-        binding.sliderStickerOutlineWidth.value = sel.outline.width.coerceIn(1f, 24f)
+        binding.sliderStickerOutlineWidth.setSnappedValue(sel.outline.width)
         binding.tvStickerOutlineWidthVal.text = sel.outline.width.roundToInt().toString()
 
         embossModeViews.forEach { (mode, tv) -> stylePill(tv, mode == sel.emboss.mode) }
-        binding.sliderStickerEmbossDepth.value = sel.emboss.depth.coerceIn(1f, 18f)
+        binding.sliderStickerEmbossDepth.setSnappedValue(sel.emboss.depth)
         binding.tvStickerEmbossDepthVal.text = sel.emboss.depth.roundToInt().toString()
 
         stylePill(binding.btnSticker3DToggle, sel.extrusion3d.enabled)
-        binding.sliderSticker3DDepth.value = sel.extrusion3d.depth.coerceIn(2f, 36f)
+        binding.sliderSticker3DDepth.setSnappedValue(sel.extrusion3d.depth)
         binding.tvSticker3DDepthVal.text = sel.extrusion3d.depth.roundToInt().toString()
     }
 
@@ -498,9 +499,9 @@ class StickerStudioPanelController(
 
         val sizePct = (sel.scale * 100f).roundToInt().coerceIn(6, 85)
         val rotDeg = sel.rotationDegrees.roundToInt().coerceIn(-180, 180)
-        binding.sliderStickerSize.value = sizePct.toFloat()
+        binding.sliderStickerSize.setSnappedValue(sizePct.toFloat())
         binding.tvStickerSizeValue.text = activity.getString(R.string.percent_format, sizePct)
-        binding.sliderStickerRotate.value = rotDeg.toFloat()
+        binding.sliderStickerRotate.setSnappedValue(rotDeg.toFloat())
         binding.tvStickerRotateValue.text = activity.getString(R.string.crop_degrees_format, rotDeg)
     }
 

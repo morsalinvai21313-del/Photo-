@@ -37,6 +37,9 @@ object LightingEffectEngine {
         type: VisualEffectType,
         params: EffectParams
     ): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val w = source.width
         val h = source.height
         val overlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -73,6 +76,9 @@ object LightingEffectEngine {
         blendMode: LayerBlendMode,
         maskAlpha: IntArray?
     ): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val intensity = (params.intensity / 100f).coerceIn(0f, 1f)
         val opacity = (params.opacity / 100f).coerceIn(0f, 1f)
         val totalStrength = (intensity * opacity).coerceIn(0f, 1f)
@@ -107,8 +113,8 @@ object LightingEffectEngine {
         val cx = params.centerX.coerceIn(0f, 1f) * w
         val cy = params.centerY.coerceIn(0f, 1f) * h
         val shortSide = min(w, h).toFloat().coerceAtLeast(16f)
-        val coneRadius = (0.20f + (params.size / 100f) * 0.55f) * shortSide
-        val feather = max(coneRadius * 1.15f, coneRadius * (1.15f + (params.feather / 100f) * 1.4f))
+        val coneRadius = ((0.20f + (params.size / 100f) * 0.55f) * shortSide).coerceAtLeast(1f)
+        val feather = max(coneRadius * 1.15f, coneRadius * (1.15f + (params.feather / 100f) * 1.4f)).coerceAtLeast(2f)
 
         // Subtly dim stage outside spotlight cone so spotlight drama pops cleanly
         val shadowOverlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -134,7 +140,7 @@ object LightingEffectEngine {
         val cx = params.centerX.coerceIn(0f, 1f) * w
         val cy = params.centerY.coerceIn(0f, 1f) * h
         val shortSide = min(w, h).toFloat().coerceAtLeast(16f)
-        val radius = (0.18f + (params.size / 100f) * 0.52f) * shortSide
+        val radius = ((0.18f + (params.size / 100f) * 0.52f) * shortSide).coerceAtLeast(4f)
         val baseColor = params.colorInt
         val rgb = baseColor and 0x00FFFFFF
 
@@ -158,7 +164,7 @@ object LightingEffectEngine {
         canvas.save()
         canvas.translate(cx, cy)
         canvas.rotate(params.angle)
-        val streakLen = radius * 1.9f
+        val streakLen = (radius * 1.9f).coerceAtLeast(4f)
         val streakThick = max(4f, radius * 0.08f)
         val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -197,7 +203,7 @@ object LightingEffectEngine {
         for (i in ghostStops.indices) {
             val gx = cx + axisX * ghostStops[i]
             val gy = cy + axisY * ghostStops[i]
-            val gr = radius * ghostSizes[i]
+            val gr = (radius * ghostSizes[i]).coerceAtLeast(1f)
             val gPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
                     gx, gy, gr,
@@ -311,8 +317,8 @@ object LightingEffectEngine {
     private fun drawLightLeaks(canvas: Canvas, w: Int, h: Int, params: EffectParams) {
         val cx = params.centerX.coerceIn(0f, 1f) * w
         val cy = params.centerY.coerceIn(0f, 1f) * h
-        val diag = hypotSize(w, h)
-        val leakR = diag * (0.35f + (params.size / 100f) * 0.50f)
+        val diag = hypotSize(w, h).coerceAtLeast(16f)
+        val leakR = (diag * (0.35f + (params.size / 100f) * 0.50f)).coerceAtLeast(2f)
         val baseRgb = params.colorInt and 0x00FFFFFF
         val secondaryRgb = 0xFF5E4D
 
@@ -330,7 +336,7 @@ object LightingEffectEngine {
         val rad = Math.toRadians(params.angle.toDouble())
         val cx2 = (w * 0.5f + cos(rad) * w * 0.45f).toFloat()
         val cy2 = (h * 0.5f + sin(rad) * h * 0.45f).toFloat()
-        val leakR2 = leakR * 0.72f
+        val leakR2 = (leakR * 0.72f).coerceAtLeast(1f)
         val p2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 cx2, cy2, leakR2,
@@ -344,14 +350,14 @@ object LightingEffectEngine {
 
     private fun drawLightningOverlay(canvas: Canvas, w: Int, h: Int, params: EffectParams) {
         val startX = params.centerX.coerceIn(0f, 1f) * w
-        val startY = params.centerY.coerceIn(0f, 1f) * h * 0.35f
+        val startY = params.centerY.coerceIn(0f, 1f) * h
         val shortSide = min(w, h).toFloat().coerceAtLeast(16f)
         val reach = shortSide * (0.45f + (params.size / 100f) * 0.65f)
         val rad = Math.toRadians((90f + params.angle * 0.5f).toDouble())
         val endX = startX + (cos(rad) * reach).toFloat()
         val endY = startY + (sin(rad) * reach).toFloat()
 
-        val rng = Random(((params.centerX * 1000).roundToInt() * 31 + (params.angle * 10).roundToInt()).toLong())
+        val rng = Random(((params.centerX * 1000).roundToInt() * 31 + (params.centerY * 1000).roundToInt() * 17 + (params.angle * 10).roundToInt()).toLong())
         val mainBolt = buildJaggedPath(startX, startY, endX, endY, shortSide * 0.08f, rng, segments = 14)
 
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -452,9 +458,9 @@ object LightingEffectEngine {
         if (blurred !== source && !blurred.isRecycled) blurred.recycle()
 
         // Warm radial lift at (centerX, centerY)
-        val cx = params.centerX * source.width
-        val cy = params.centerY * source.height
-        val r = min(source.width, source.height) * (0.25f + (params.size / 100f) * 0.55f)
+        val cx = params.centerX.coerceIn(0f, 1f) * source.width
+        val cy = params.centerY.coerceIn(0f, 1f) * source.height
+        val r = (min(source.width, source.height) * (0.25f + (params.size / 100f) * 0.55f)).coerceAtLeast(1f)
         val rgb = params.colorInt and 0x00FFFFFF
         canvas.drawCircle(
             cx, cy, r,
@@ -473,7 +479,7 @@ object LightingEffectEngine {
         val cx = params.centerX.coerceIn(0f, 1f) * w
         val cy = params.centerY.coerceIn(0f, 1f) * h
         val shortSide = min(w, h).toFloat().coerceAtLeast(16f)
-        val radius = (0.22f + (params.size / 100f) * 0.62f) * shortSide
+        val radius = ((0.22f + (params.size / 100f) * 0.62f) * shortSide).coerceAtLeast(1f)
         val rgb = params.colorInt and 0x00FFFFFF
         val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
@@ -490,7 +496,7 @@ object LightingEffectEngine {
         val rgb = params.colorInt and 0x00FFFFFF
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
+                0f, 0f, w.toFloat().coerceAtLeast(1f), h.toFloat().coerceAtLeast(1f),
                 intArrayOf((0xAA shl 24) or rgb, (0x55 shl 24) or rgb, (0x88 shl 24) or rgb),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
@@ -503,7 +509,7 @@ object LightingEffectEngine {
         val rad = Math.toRadians(params.angle.toDouble())
         val cx = w * 0.5f
         val cy = h * 0.5f
-        val halfSpan = max(w, h) * (0.4f + (params.size / 100f) * 0.35f)
+        val halfSpan = (max(w, h) * (0.4f + (params.size / 100f) * 0.35f)).coerceAtLeast(2f)
         val dx = (cos(rad) * halfSpan).toFloat()
         val dy = (sin(rad) * halfSpan).toFloat()
 

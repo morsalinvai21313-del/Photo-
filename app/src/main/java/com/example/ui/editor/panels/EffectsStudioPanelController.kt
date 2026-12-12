@@ -37,10 +37,12 @@ import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
 import com.example.ui.editor.adapters.AppliedEffectsAdapter
 import com.example.ui.editor.adapters.EffectsAdapter
+import com.example.ui.editor.setSnappedValue
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -75,6 +77,7 @@ class EffectsStudioPanelController(
     private var suppressCallbacks = false
     private var renderedEditorNodeId: String? = null
     private var renderedEditorNodeType: VisualEffectType? = null
+    private var previewDialogJob: Job? = null
     private val dynamicParamRows = mutableListOf<SliderRowViews>()
 
     private val tabViews = mutableMapOf<FxStudioTab, TextView>()
@@ -331,7 +334,7 @@ class EffectsStudioPanelController(
         if (enteringEffects) {
             browseFilterTab = EffectBrowseFilterTab.ALL
             if (activeTab == FxStudioTab.MASK) {
-                activeTab = FxStudioTab.BROWSE
+                activeTab = if (state.activeEffectNode() != null) FxStudioTab.ADJUST else FxStudioTab.BROWSE
                 viewModel.setMaskEditingMode(false)
             } else if (activeTab == FxStudioTab.ADJUST && state.activeEffectNode() == null) {
                 activeTab = FxStudioTab.BROWSE
@@ -519,7 +522,7 @@ class EffectsStudioPanelController(
                 }
 
                 val initialVal = readParamValue(node.params, kind).coerceIn(spec.min, spec.max)
-                slider.value = initialVal
+                slider.setSnappedValue(initialVal)
                 valueTv.text = formatParamValue(kind, initialVal)
 
                 slider.addOnChangeListener { _, newVal, fromUser ->
@@ -551,9 +554,7 @@ class EffectsStudioPanelController(
         dynamicParamRows.forEach { row ->
             val spec = paramSpec(row.kind)
             val v = readParamValue(params, row.kind).coerceIn(spec.min, spec.max)
-            if (abs(row.slider.value - v) > 0.2f) {
-                row.slider.value = v
-            }
+            row.slider.setSnappedValue(v)
             row.valueLabel.text = formatParamValue(row.kind, v)
         }
     }
@@ -570,15 +571,15 @@ class EffectsStudioPanelController(
         val featherVal = (mask?.feather ?: 20f).roundToInt().toFloat().coerceIn(0f, 100f)
         val opacityVal = (mask?.opacity ?: 100f).roundToInt().toFloat().coerceIn(0f, 100f)
 
-        binding.sliderMaskBrushSize.value = sizePct
+        binding.sliderMaskBrushSize.setSnappedValue(sizePct)
         binding.tvMaskBrushSizeVal.text = "${sizePct.roundToInt()}%"
-        binding.sliderMaskHardness.value = hardPct
+        binding.sliderMaskHardness.setSnappedValue(hardPct)
         binding.tvMaskHardnessVal.text = "${hardPct.roundToInt()}%"
-        binding.sliderMaskFlow.value = flowPct
+        binding.sliderMaskFlow.setSnappedValue(flowPct)
         binding.tvMaskFlowVal.text = "${flowPct.roundToInt()}%"
-        binding.sliderMaskFeather.value = featherVal
+        binding.sliderMaskFeather.setSnappedValue(featherVal)
         binding.tvMaskFeatherVal.text = "${featherVal.roundToInt()}%"
-        binding.sliderMaskOpacity.value = opacityVal
+        binding.sliderMaskOpacity.setSnappedValue(opacityVal)
         binding.tvMaskOpacityVal.text = "${opacityVal.roundToInt()}%"
     }
 
@@ -642,10 +643,24 @@ class EffectsStudioPanelController(
         syncFavBtn()
 
         var previewBmp: Bitmap? = null
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setView(dlgBinding.root)
+            .create()
+
+        dialog.setOnDismissListener {
+            previewDialogJob?.cancel()
+            previewDialogJob = null
+            dlgBinding.ivPreviewFxImage.setImageDrawable(null)
+            previewBmp?.let { if (!it.isRecycled) it.recycle() }
+            previewBmp = null
+        }
+
         val src = viewModel.uiState.value.originalPreviewBitmap
         if (src != null && !src.isRecycled) {
-            activity.lifecycleScope.launch {
+            previewDialogJob?.cancel()
+            previewDialogJob = activity.lifecycleScope.launch {
                 val rendered = withContext(Dispatchers.Default) {
+                    if (src.isRecycled) return@withContext null
                     val scale = min(1f, 380f / max(src.width, src.height).toFloat())
                     val sw = (src.width * scale).roundToInt().coerceAtLeast(48)
                     val sh = (src.height * scale).roundToInt().coerceAtLeast(48)
@@ -658,19 +673,15 @@ class EffectsStudioPanelController(
                     if (scaled !== fx && !scaled.isRecycled) scaled.recycle()
                     fx
                 }
-                previewBmp = rendered
-                dlgBinding.ivPreviewFxImage.setImageBitmap(rendered)
+                if (rendered != null) {
+                    if (dialog.isShowing && !rendered.isRecycled) {
+                        previewBmp = rendered
+                        dlgBinding.ivPreviewFxImage.setImageBitmap(rendered)
+                    } else if (!rendered.isRecycled) {
+                        rendered.recycle()
+                    }
+                }
             }
-        }
-
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dlgBinding.root)
-            .create()
-
-        dialog.setOnDismissListener {
-            dlgBinding.ivPreviewFxImage.setImageDrawable(null)
-            previewBmp?.let { if (!it.isRecycled) it.recycle() }
-            previewBmp = null
         }
 
         dlgBinding.btnPreviewFxFavorite.setOnClickListener {

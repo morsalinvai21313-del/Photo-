@@ -256,8 +256,8 @@ object ObjectTransformManager {
                         it.copy(
                             x = (info.x + (it.x - info.x) * factor).coerceIn(0.03f, 0.97f),
                             y = (info.y + (it.y - info.y) * factor).coerceIn(0.03f, 0.97f),
-                            widthRatio = (it.widthRatio * factor).coerceIn(0.06f, 0.98f),
-                            heightRatio = (it.heightRatio * factor).coerceIn(0.06f, 0.98f)
+                            widthRatio = (it.widthRatio * factor).coerceIn(0.05f, 3.0f),
+                            heightRatio = (it.heightRatio * factor).coerceIn(0.05f, 3.0f)
                         )
                     } else it
                 },
@@ -292,8 +292,8 @@ object ObjectTransformManager {
             imageOverlays = snapshot.imageOverlays.map {
                 if (it.id == targetId) {
                     it.copy(
-                        widthRatio = (it.widthRatio * fx).coerceIn(0.06f, 0.98f),
-                        heightRatio = (it.heightRatio * fy).coerceIn(0.06f, 0.98f)
+                        widthRatio = (it.widthRatio * fx).coerceIn(0.05f, 3.0f),
+                        heightRatio = (it.heightRatio * fy).coerceIn(0.05f, 3.0f)
                     )
                 } else it
             },
@@ -348,8 +348,8 @@ object ObjectTransformManager {
             imageOverlays = snapshot.imageOverlays.map {
                 if (it.id == targetId) {
                     it.copy(
-                        widthRatio = (it.widthRatio * targetFx).coerceIn(0.06f, 0.98f),
-                        heightRatio = (it.heightRatio * targetFy).coerceIn(0.06f, 0.98f)
+                        widthRatio = (it.widthRatio * targetFx).coerceIn(0.05f, 3.0f),
+                        heightRatio = (it.heightRatio * targetFy).coerceIn(0.05f, 3.0f)
                     )
                 } else it
             },

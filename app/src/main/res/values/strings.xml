@@ -110,7 +110,7 @@
     <string name="btn_open_settings">Open Settings</string>
 
     <!-- Secondary Tabs & Settings -->
-    <string name="projects_subtitle">Your saved edits and drafts appear here once project persistence is enabled in Phase 06.</string>
+    <string name="projects_subtitle">Saved .pixora multi-layer projects and workspace drafts.</string>
     <string name="tools_subtitle">Browse all quick actions, editing tools, and AI Studio modules.</string>
     <string name="profile_name">Studio Creator</string>
     <string name="profile_plan">Free Tier • Upgrade to Pixora PRO</string>
@@ -861,4 +861,56 @@
     <string name="mask_done">Done Mask</string>
     <string name="mask_editing_badge">Mask Mode: Paint on Canvas</string>
     <string name="fx_drag_center_hint">Drag on canvas to position FX light/focus center</string>
+
+    <!-- Project System & Blank Canvas Workspace -->
+    <string name="new_project_cta">New Project</string>
+    <string name="project_entry_title">Create or Open Project</string>
+    <string name="project_entry_subtitle">Start with a configurable blank canvas or import an existing .pixora file</string>
+    <string name="project_opt_new_title">New Project</string>
+    <string name="project_opt_new_desc">Create a custom canvas size &amp; backdrop with non-destructive layers</string>
+    <string name="project_opt_import_title">Import Project</string>
+    <string name="project_opt_import_desc">Open a saved .pixora project file with all layers, fonts &amp; FX</string>
+    <string name="project_opt_gallery_link">Or open a single photo directly from Gallery</string>
+
+    <string name="canvas_setup_title">Canvas Setup</string>
+    <string name="canvas_name_label">Project Name</string>
+    <string name="canvas_name_hint">Untitled Project</string>
+    <string name="canvas_preset_label">Canvas Aspect &amp; Preset</string>
+    <string name="canvas_preset_1_1">1:1</string>
+    <string name="canvas_preset_4_5">4:5</string>
+    <string name="canvas_preset_3_4">3:4</string>
+    <string name="canvas_preset_9_16">9:16</string>
+    <string name="canvas_preset_16_9">16:9</string>
+    <string name="canvas_preset_custom">Custom</string>
+    <string name="canvas_width_label">Width (px)</string>
+    <string name="canvas_height_label">Height (px)</string>
+    <string name="canvas_bg_label">Canvas Background</string>
+    <string name="canvas_bg_transparent">Transparent</string>
+    <string name="canvas_bg_dark">Obsidian</string>
+    <string name="canvas_bg_white">White</string>
+    <string name="canvas_bg_cream">Cream</string>
+    <string name="canvas_bg_custom">Custom Color</string>
+    <string name="canvas_create_cta">Create Blank Canvas</string>
+    <string name="canvas_apply_cta">Update Canvas</string>
+    <string name="canvas_invalid_dims">Enter valid width and height between 64 and 8192 px.</string>
+
+    <string name="ed_tool_import_image">Import</string>
+    <string name="empty_canvas_title">Blank Canvas Ready</string>
+    <string name="empty_canvas_dims_format">%1$d × %2$d px • %3$s</string>
+    <string name="empty_canvas_import_cta">Import Images</string>
+    <string name="empty_canvas_size_cta">Canvas Size</string>
+    <string name="empty_canvas_hint">Import one or multiple photos as independent layers, or add Text, Shapes &amp; Stickers.</string>
+
+    <string name="import_images_added">%1$d image layer(s) added to project</string>
+    <string name="import_images_failed">Could not import selected image(s)</string>
+    <string name="project_save_cta">Save Project (.pixora)</string>
+    <string name="project_canvas_size_cta">Canvas Size &amp; Background</string>
+    <string name="project_save_success">Saved project: %1$s</string>
+    <string name="project_save_workspace_success">Saved to Pixora workspace</string>
+    <string name="project_import_failed">Could not open .pixora project: %1$s</string>
+    <string name="projects_empty_state">No saved workspace projects yet. Tap New Project or Import Project to begin.</string>
+    <string name="projects_item_meta">%1$d × %2$d px • %3$d layer(s)</string>
+    <string name="projects_delete_confirm_title">Delete Saved Project?</string>
+    <string name="projects_delete_confirm_msg">Remove \"%1$s\" from your Pixora workspace?</string>
+    <string name="projects_delete_btn">Delete</string>
 </resources>

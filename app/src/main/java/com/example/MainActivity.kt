@@ -15,11 +15,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.viewpager2.widget.ViewPager2
 import com.example.data.HomeCatalog
 import com.example.databinding.ActivityMainBinding
+import com.example.engine.EditorSessionManager
+import com.example.engine.PixoraProjectRepository
+import com.example.model.PixoraProjectConfig
 import com.example.ui.adapters.AiStudioAdapter
 import com.example.ui.adapters.HeroBannerAdapter
 import com.example.ui.adapters.PhotoStripAdapter
@@ -30,14 +34,16 @@ import com.example.ui.adapters.ToolAdapter
 import com.example.ui.destinations.CollectionActivity
 import com.example.ui.destinations.SettingsActivity
 import com.example.ui.editor.EditorActivity
+import com.example.ui.home.ProjectEntryBottomSheet
 import com.example.ui.tabs.ProfileTabFragment
 import com.example.ui.tabs.ProjectsTabFragment
 import com.example.ui.tabs.ToolsTabFragment
 import com.example.utils.InsetsHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.launch
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), ProjectEntryBottomSheet.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var yourPhotosAdapter: PhotoStripAdapter
@@ -70,6 +76,27 @@ class MainActivity : AppCompatActivity() {
                 )
             } else {
                 Snackbar.make(binding.root, R.string.picker_error, Snackbar.LENGTH_SHORT).show()
+            }
+        }
+
+    private val importProjectLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) {
+                Snackbar.make(binding.root, R.string.picker_cancelled, Snackbar.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                val loaded = PixoraProjectRepository.loadProjectFromUri(this@MainActivity, uri)
+                loaded.onSuccess { project ->
+                    EditorSessionManager.setPendingProjectLaunch(project)
+                    startActivity(EditorActivity.createPendingProjectIntent(this@MainActivity))
+                }.onFailure { err ->
+                    Snackbar.make(
+                        binding.root,
+                        getString(R.string.project_import_failed, err.message ?: "Invalid file"),
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }
             }
         }
 
@@ -115,6 +142,28 @@ class MainActivity : AppCompatActivity() {
         photoPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
+    }
+
+    fun openProjectEntrySheet(startInSetup: Boolean = false) {
+        if (supportFragmentManager.findFragmentByTag(ProjectEntryBottomSheet.TAG) != null) return
+        ProjectEntryBottomSheet.newInstance(startInSetup = startInSetup)
+            .show(supportFragmentManager, ProjectEntryBottomSheet.TAG)
+    }
+
+    fun launchProjectImporter() {
+        importProjectLauncher.launch(arrayOf("*/*"))
+    }
+
+    override fun onCreateBlankProject(config: PixoraProjectConfig) {
+        startActivity(EditorActivity.createBlankProjectIntent(this, config))
+    }
+
+    override fun onImportPixoraProject() {
+        launchProjectImporter()
+    }
+
+    override fun onOpenGalleryPhoto() {
+        launchImagePicker()
     }
 
     private fun setupHeader() {
@@ -185,7 +234,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupPrimaryAction() {
         binding.btnStartEditing.setOnClickListener {
-            launchImagePicker()
+            openProjectEntrySheet()
         }
     }
 
@@ -319,7 +368,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupBottomNavigation() {
         binding.navHome.setOnClickListener { selectTab(Tab.HOME) }
         binding.navProjects.setOnClickListener { selectTab(Tab.PROJECTS) }
-        binding.navCreate.setOnClickListener { launchImagePicker() }
+        binding.navCreate.setOnClickListener { openProjectEntrySheet() }
         binding.navTools.setOnClickListener { selectTab(Tab.TOOLS) }
         binding.navProfile.setOnClickListener { selectTab(Tab.PROFILE) }
     }

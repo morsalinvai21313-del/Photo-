@@ -20,6 +20,9 @@ object BlurEngine {
         type: VisualEffectType,
         params: EffectParams
     ): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         return when (type) {
             VisualEffectType.GAUSSIAN_BLUR -> applyGaussianBlur(source, params)
             VisualEffectType.MOTION_BLUR -> applyMotionBlur(source, params)
@@ -56,6 +59,9 @@ object BlurEngine {
     }
 
     fun gaussianApproxBitmap(source: Bitmap, normStrength: Float): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val norm = normStrength.coerceIn(0f, 1f)
         if (norm <= 0.005f) return source.copy(Bitmap.Config.ARGB_8888, true)
 
@@ -431,10 +437,8 @@ object BlurEngine {
         val blurred = gaussianApproxBitmap(source, strength)
         val w = source.width
         val h = source.height
-        val basePix = IntArray(w * h)
-        val blurPix = IntArray(w * h)
-        source.getPixels(basePix, 0, w, 0, 0, w, h)
-        blurred.getPixels(blurPix, 0, w, 0, 0, w, h)
+        val baseRow = IntArray(w)
+        val blurRow = IntArray(w)
 
         val cx = params.centerX.coerceIn(0f, 1f) * w
         val cy = params.centerY.coerceIn(0f, 1f) * h
@@ -443,22 +447,28 @@ object BlurEngine {
         val featherBand = max(12f, ((1f - (params.maskRefinement / 100f) * 0.65f) * (0.08f + (params.feather / 100f) * 0.38f)) * shortSide)
 
         for (y in 0 until h) {
-            val rowOffset = y * w
+            source.getPixels(baseRow, 0, w, 0, y, w, 1)
+            blurred.getPixels(blurRow, 0, w, 0, y, w, 1)
             val dy = (y - cy) * 0.85f // slightly vertical portrait oval
+            var rowDirty = false
             for (x in 0 until w) {
                 val dx = x - cx
                 val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
                 val t = ((dist - sharpR) / featherBand).coerceIn(0f, 1f)
                 val smooth = t * t * (3f - 2f * t)
-                if (smooth <= 0.002f) continue
-                if (smooth >= 0.998f) {
-                    basePix[rowOffset + x] = blurPix[rowOffset + x]
-                    continue
+                if (smooth <= 0.002f) {
+                    rowDirty = true // needs source pixel restored into blurred row
+                } else if (smooth < 0.998f) {
+                    baseRow[x] = lerpPixel(baseRow[x], blurRow[x], smooth)
+                    rowDirty = true
+                } else {
+                    baseRow[x] = blurRow[x]
                 }
-                basePix[rowOffset + x] = lerpPixel(basePix[rowOffset + x], blurPix[rowOffset + x], smooth)
+            }
+            if (rowDirty) {
+                blurred.setPixels(baseRow, 0, w, 0, y, w, 1)
             }
         }
-        blurred.setPixels(basePix, 0, w, 0, 0, w, h)
         return blurred
     }
 
@@ -472,10 +482,8 @@ object BlurEngine {
         val blurred = gaussianApproxBitmap(source, strength)
         val w = source.width
         val h = source.height
-        val basePix = IntArray(w * h)
-        val blurPix = IntArray(w * h)
-        source.getPixels(basePix, 0, w, 0, 0, w, h)
-        blurred.getPixels(blurPix, 0, w, 0, 0, w, h)
+        val baseRow = IntArray(w)
+        val blurRow = IntArray(w)
 
         val cx = w * 0.5f
         val cy = params.centerY.coerceIn(0.05f, 0.95f) * h
@@ -487,22 +495,28 @@ object BlurEngine {
         val featherBand = max(10f, (0.06f + (params.feather / 100f) * 0.30f) * shortSide)
 
         for (y in 0 until h) {
-            val rowOffset = y * w
+            source.getPixels(baseRow, 0, w, 0, y, w, 1)
+            blurred.getPixels(blurRow, 0, w, 0, y, w, 1)
             val vy = y - cy
+            var rowDirty = false
             for (x in 0 until w) {
                 val vx = x - cx
                 val planeDist = abs(vx * nx + vy * ny)
                 val t = ((planeDist - clearHalfBand) / featherBand).coerceIn(0f, 1f)
                 val smooth = t * t * (3f - 2f * t)
-                if (smooth <= 0.002f) continue
-                if (smooth >= 0.998f) {
-                    basePix[rowOffset + x] = blurPix[rowOffset + x]
+                if (smooth <= 0.002f) {
+                    rowDirty = true // needs source pixel restored into blurred row
+                } else if (smooth < 0.998f) {
+                    baseRow[x] = lerpPixel(baseRow[x], blurRow[x], smooth)
+                    rowDirty = true
                 } else {
-                    basePix[rowOffset + x] = lerpPixel(basePix[rowOffset + x], blurPix[rowOffset + x], smooth)
+                    baseRow[x] = blurRow[x]
                 }
             }
+            if (rowDirty) {
+                blurred.setPixels(baseRow, 0, w, 0, y, w, 1)
+            }
         }
-        blurred.setPixels(basePix, 0, w, 0, 0, w, h)
         return blurred
     }
 
@@ -600,19 +614,26 @@ object BlurEngine {
     }
 
     fun mixBitmaps(a: Bitmap, b: Bitmap, t: Float): Bitmap {
+        if (a.isRecycled || a.width <= 0 || a.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val ratio = t.coerceIn(0f, 1f)
         val w = a.width
         val h = a.height
-        val pa = IntArray(w * h)
-        val pb = IntArray(w * h)
-        a.getPixels(pa, 0, w, 0, 0, w, h)
-        b.getPixels(pb, 0, w, 0, 0, w, h)
-        for (i in pa.indices) {
-            pa[i] = lerpPixel(pa[i], pb[i], ratio)
+        val scaledB = if (b.isRecycled) a else if (b.width != w || b.height != h) Bitmap.createScaledBitmap(b, w, h, true) else b
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val pa = IntArray(w)
+        val pb = IntArray(w)
+        for (y in 0 until h) {
+            a.getPixels(pa, 0, w, 0, y, w, 1)
+            scaledB.getPixels(pb, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                pa[x] = lerpPixel(pa[x], pb[x], ratio)
+            }
+            out.setPixels(pa, 0, w, 0, y, w, 1)
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-            setPixels(pa, 0, w, 0, 0, w, h)
-        }
+        if (scaledB !== b && scaledB !== a && !scaledB.isRecycled) scaledB.recycle()
+        return out
     }
 
     private fun lerpPixel(p1: Int, p2: Int, t: Float): Int {
@@ -634,8 +655,10 @@ object BlurEngine {
     }
 
     private fun boxBlurInPlace(bitmap: Bitmap, radius: Int) {
+        if (bitmap.isRecycled || radius <= 0) return
         val w = bitmap.width
         val h = bitmap.height
+        if (w <= 0 || h <= 0) return
         val pix = IntArray(w * h)
         val tmp = IntArray(w * h)
         bitmap.getPixels(pix, 0, w, 0, 0, w, h)

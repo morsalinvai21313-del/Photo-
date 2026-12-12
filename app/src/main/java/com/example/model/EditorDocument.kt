@@ -1,6 +1,7 @@
 package com.example.model
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import com.example.engine.EditorHistoryManager
@@ -17,7 +18,15 @@ data class EditorDocument(
     val originalPreviewBitmap: Bitmap? = null,
     var snapshot: EditorSnapshot = EditorSnapshot(),
     val historyManager: EditorHistoryManager = EditorHistoryManager(),
-    var isExportedClean: Boolean = true
+    var isExportedClean: Boolean = true,
+    val projectId: String = "proj_$id",
+    var projectName: String = "Untitled Project",
+    val isBlankProject: Boolean = false,
+    val canvasBackgroundColor: Int = Color.TRANSPARENT,
+    val isTransparentCanvas: Boolean = false,
+    val projectVersion: Int = PixoraProjectConstants.CURRENT_PROJECT_VERSION,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    var updatedAtMillis: Long = System.currentTimeMillis()
 ) {
     fun matchesSource(uri: Uri?, @DrawableRes drawableRes: Int?): Boolean {
         return when {

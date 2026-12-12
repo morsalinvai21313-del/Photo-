@@ -12,8 +12,8 @@ import kotlin.math.roundToInt
 
 object EffectRenderer {
 
-    private val stackPreviewCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private val stackPreviewCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = if (value.isRecycled) 0 else value.byteCount
     }
 
     fun clearCache() {
@@ -30,6 +30,9 @@ object EffectRenderer {
         useCache: Boolean = true,
         preserveSourceAlpha: Boolean = false
     ): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val activeNodes = stack.filter { it.enabled }
         if (activeNodes.isEmpty()) {
             return source.copy(Bitmap.Config.ARGB_8888, true)
@@ -57,7 +60,7 @@ object EffectRenderer {
             current
         }
 
-        if (cacheKey != null && finalBmp.byteCount <= 8 * 1024 * 1024) {
+        if (cacheKey != null && !finalBmp.isRecycled && finalBmp.byteCount <= 4 * 1024 * 1024) {
             stackPreviewCache.put(cacheKey, finalBmp.copy(Bitmap.Config.ARGB_8888, false))
         }
 
@@ -69,6 +72,9 @@ object EffectRenderer {
         node: AppliedEffectNode,
         preserveSourceAlpha: Boolean = false
     ): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         if (!node.enabled) return source.copy(Bitmap.Config.ARGB_8888, true)
         val opacity = (node.params.opacity / 100f).coerceIn(0f, 1f)
         if (opacity <= 0.005f) return source.copy(Bitmap.Config.ARGB_8888, true)
@@ -173,22 +179,33 @@ object EffectRenderer {
     }
 
     private fun clipToSourceAlpha(target: Bitmap, alphaSource: Bitmap) {
-        val total = min(target.width * target.height, alphaSource.width * alphaSource.height)
-        val dstPix = IntArray(total)
-        val srcPix = IntArray(total)
-        target.getPixels(dstPix, 0, target.width, 0, 0, target.width, target.height)
-        alphaSource.getPixels(srcPix, 0, alphaSource.width, 0, 0, alphaSource.width, alphaSource.height)
-        for (i in 0 until total) {
-            val sa = (srcPix[i] ushr 24) and 0xFF
-            if (sa == 0) {
-                dstPix[i] = 0
-            } else if (sa < 255) {
-                val da = (dstPix[i] ushr 24) and 0xFF
-                val combinedA = ((da * sa) / 255).coerceIn(0, 255)
-                dstPix[i] = (combinedA shl 24) or (dstPix[i] and 0x00FFFFFF)
+        if (target.isRecycled || alphaSource.isRecycled) return
+        val w = min(target.width, alphaSource.width)
+        val h = min(target.height, alphaSource.height)
+        if (w <= 0 || h <= 0) return
+
+        val stripRows = max(1, (262_144 / w).coerceIn(1, h))
+        val dstPix = IntArray(w * stripRows)
+        val srcPix = IntArray(w * stripRows)
+        var startY = 0
+        while (startY < h) {
+            val rows = min(stripRows, h - startY)
+            val count = rows * w
+            target.getPixels(dstPix, 0, w, 0, startY, w, rows)
+            alphaSource.getPixels(srcPix, 0, w, 0, startY, w, rows)
+            for (i in 0 until count) {
+                val sa = (srcPix[i] ushr 24) and 0xFF
+                if (sa == 0) {
+                    dstPix[i] = 0
+                } else if (sa < 255) {
+                    val da = (dstPix[i] ushr 24) and 0xFF
+                    val combinedA = ((da * sa) / 255).coerceIn(0, 255)
+                    dstPix[i] = (combinedA shl 24) or (dstPix[i] and 0x00FFFFFF)
+                }
             }
+            target.setPixels(dstPix, 0, w, 0, startY, w, rows)
+            startY += rows
         }
-        target.setPixels(dstPix, 0, target.width, 0, 0, target.width, target.height)
     }
 
     private fun buildStackCacheKey(
@@ -196,10 +213,16 @@ object EffectRenderer {
         activeNodes: List<AppliedEffectNode>,
         preserveSourceAlpha: Boolean
     ): String {
-        val cx = source.width / 2
-        val cy = source.height / 2
-        val centerSample = if (source.width > 0 && source.height > 0) source.getPixel(cx, cy) else 0
-        val cornerSample = if (source.width > 2 && source.height > 2) source.getPixel(1, 1) else 0
-        return "${source.width}x${source.height}_${centerSample}_${cornerSample}_${preserveSourceAlpha}_${activeNodes.hashCode()}"
+        val w = source.width
+        val h = source.height
+        val cx = w / 2
+        val cy = h / 2
+        val cSample = if (w > 0 && h > 0) source.getPixel(cx, cy) else 0
+        val tl = if (w > 2 && h > 2) source.getPixel(1, 1) else 0
+        val tr = if (w > 2 && h > 2) source.getPixel(w - 2, 1) else 0
+        val bl = if (w > 2 && h > 2) source.getPixel(1, h - 2) else 0
+        val br = if (w > 2 && h > 2) source.getPixel(w - 2, h - 2) else 0
+        val sampleHash = cSample xor (tl * 31) xor (tr * 131) xor (bl * 997) xor (br * 8191)
+        return "${w}x${h}_${sampleHash}_${preserveSourceAlpha}_${activeNodes.hashCode()}"
     }
 }

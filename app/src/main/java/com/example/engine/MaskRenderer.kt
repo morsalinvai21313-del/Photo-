@@ -124,16 +124,15 @@ object MaskRenderer {
 
         val pixels = IntArray(width * height)
         workingBmp.getPixels(pixels, 0, width, 0, 0, width, height)
-        workingBmp.recycle()
+        if (!workingBmp.isRecycled) workingBmp.recycle()
 
         val opacityScale = (mask.opacity / 100f).coerceIn(0f, 1f)
-        val alphas = IntArray(width * height)
         for (i in pixels.indices) {
             val rawA = (pixels[i] ushr 24) and 0xFF
             val oriented = if (mask.inverted) 255 - rawA else rawA
-            alphas[i] = (oriented * opacityScale).roundToInt().coerceIn(0, 255)
+            pixels[i] = (oriented * opacityScale).roundToInt().coerceIn(0, 255)
         }
-        return alphas
+        return pixels
     }
 
     /**
@@ -141,13 +140,14 @@ object MaskRenderer {
      * so users clearly see masked/protected vs revealed areas while painting in the Mask Editor.
      */
     fun renderMaskOverlayPreview(width: Int, height: Int, mask: EffectMaskConfig): Bitmap? {
-        val alphas = renderMaskAlpha(width, height, mask) ?: return null
-        val pixels = IntArray(width * height)
+        val pixels = renderMaskAlpha(width, height, mask) ?: return null
         for (i in pixels.indices) {
-            val a = alphas[i]
-            if (a > 4) {
+            val a = pixels[i]
+            pixels[i] = if (a > 4) {
                 val visAlpha = (a * 0.45f).roundToInt().coerceIn(0, 145)
-                pixels[i] = (visAlpha shl 24) or 0xFF525A
+                (visAlpha shl 24) or 0xFF525A
+            } else {
+                0
             }
         }
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {

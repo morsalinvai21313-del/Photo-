@@ -79,7 +79,8 @@ class ExportActivity : AppCompatActivity() {
         settings = settings.copy(
             customWidth = document.originalWidth.coerceAtLeast(1080),
             customHeight = document.originalHeight.coerceAtLeast(1080),
-            isLandscapeVariant = document.originalWidth > document.originalHeight
+            isLandscapeVariant = document.originalWidth > document.originalHeight,
+            preserveTransparency = document.isTransparentCanvas
         )
 
         buildResolutionPresets()
@@ -419,7 +420,11 @@ class ExportActivity : AppCompatActivity() {
                 cachedSourceFilePath = document.cachedSourceFilePath,
                 snapshot = document.snapshot,
                 settings = settings,
-                targetSafUri = targetSafUri
+                targetSafUri = targetSafUri,
+                isBlankProject = document.isBlankProject,
+                blankWidth = document.originalWidth,
+                blankHeight = document.originalHeight,
+                blankBackgroundColor = document.canvasBackgroundColor
             )
             isExporting = false
             binding.exportSaveProgress.visibility = View.GONE

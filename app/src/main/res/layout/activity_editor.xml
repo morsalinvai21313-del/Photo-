@@ -249,6 +249,106 @@
 
         </LinearLayout>
 
+        <!-- Helpful Empty Blank Canvas Overlay (disappears once layers/edits exist) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/emptyBlankCanvasOverlay"
+            style="@style/Pixora.Card.AiStudio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginHorizontal="28dp"
+            android:tag="empty_blank_canvas_overlay"
+            android:visibility="gone"
+            app:cardBackgroundColor="#E6121216"
+            app:strokeColor="@color/border_hairline">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:maxWidth="310dp"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_icon_circle_dark"
+                    android:padding="12dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_add_photo"
+                        app:tint="@color/accent_coral" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvEmptyCanvasTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:fontFamily="@font/plus_jakarta_sans"
+                    android:gravity="center"
+                    android:text="@string/empty_canvas_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvEmptyCanvasSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:textColor="@color/accent_violet_soft"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:text="@string/empty_canvas_hint"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnEmptyImportImages"
+                        style="@style/Pixora.Button.PrimaryGradient"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:minHeight="44dp"
+                        android:paddingHorizontal="16dp"
+                        android:tag="empty_canvas_import_images_button"
+                        android:text="@string/empty_canvas_import_cta"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnEmptyCanvasSize"
+                        style="@style/Pixora.Button.SecondaryPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="10dp"
+                        android:minHeight="44dp"
+                        android:paddingHorizontal="14dp"
+                        android:tag="empty_canvas_size_button"
+                        android:text="@string/empty_canvas_size_cta"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
     </FrameLayout>
 
     <!-- Active Editing Tool Control Panel -->

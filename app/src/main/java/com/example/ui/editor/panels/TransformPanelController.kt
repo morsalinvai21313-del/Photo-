@@ -10,6 +10,7 @@ import com.example.engine.ObjectAlignmentAction
 import com.example.engine.ObjectTransformManager
 import com.example.ui.editor.EditorUiState
 import com.example.ui.editor.EditorViewModel
+import com.example.ui.editor.setSnappedValue
 import kotlin.math.roundToInt
 
 class TransformPanelController(
@@ -123,28 +124,28 @@ class TransformPanelController(
 
             val scalePct = (info.scale * 100f).roundToInt().coerceIn(20, 260)
             binding.sliderTransformScale.isEnabled = !info.transformBlocked
-            binding.sliderTransformScale.value = scalePct.toFloat()
+            binding.sliderTransformScale.setSnappedValue(scalePct.toFloat())
             binding.tvTransformScaleVal.text = "${scalePct}%"
 
             val wPct = (info.widthRatio * 100f).roundToInt().coerceIn(6, 98)
             binding.sliderTransformWidth.isEnabled = !info.transformBlocked && !info.isGroup
-            binding.sliderTransformWidth.value = wPct.toFloat()
+            binding.sliderTransformWidth.setSnappedValue(wPct.toFloat())
             binding.tvTransformWidthVal.text = "${wPct}%"
 
             val hPct = (info.heightRatio * 100f).roundToInt().coerceIn(4, 98)
             binding.sliderTransformHeight.isEnabled = !info.transformBlocked && !info.isGroup
-            binding.sliderTransformHeight.value = hPct.toFloat()
+            binding.sliderTransformHeight.setSnappedValue(hPct.toFloat())
             binding.tvTransformHeightVal.text = "${hPct}%"
 
             val deg = info.rotationDegrees.coerceIn(-180f, 180f)
             binding.sliderTransformAngle.isEnabled = !info.transformBlocked
-            binding.sliderTransformAngle.value = deg
+            binding.sliderTransformAngle.setSnappedValue(deg)
             binding.tvTransformAngleVal.text = "${deg.roundToInt()}°"
 
             val opacityPct = (ObjectTransformManager.getObjectOpacity(state.workingSnapshot, targetId) * 100f)
                 .roundToInt().coerceIn(0, 100)
             binding.sliderTransformOpacity.isEnabled = !state.workingSnapshot.getOverlayLockMode(targetId).blocksEdit()
-            binding.sliderTransformOpacity.value = opacityPct.toFloat()
+            binding.sliderTransformOpacity.setSnappedValue(opacityPct.toFloat())
             binding.tvTransformOpacityVal.text = "${opacityPct}%"
 
             stylePill(binding.panelAlignment.btnToggleSmartSnap, state.workingSnapshot.snappingEnabled)

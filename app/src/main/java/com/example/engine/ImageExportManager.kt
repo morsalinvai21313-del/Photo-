@@ -79,7 +79,11 @@ object ImageExportManager {
         snapshot: EditorSnapshot,
         format: ExportFormat,
         quality: Int,
-        rawFileName: String
+        rawFileName: String,
+        isBlankProject: Boolean = false,
+        blankWidth: Int = 1080,
+        blankHeight: Int = 1080,
+        blankBackgroundColor: Int = android.graphics.Color.TRANSPARENT
     ): Result<ExportResult> {
         return exportWithSettings(
             context = context,
@@ -90,9 +94,14 @@ object ImageExportManager {
             settings = ExportSettings(
                 format = format,
                 quality = quality,
-                fileName = rawFileName
+                fileName = rawFileName,
+                preserveTransparency = format != ExportFormat.JPG && isBlankProject && android.graphics.Color.alpha(blankBackgroundColor) == 0
             ),
-            targetSafUri = null
+            targetSafUri = null,
+            isBlankProject = isBlankProject,
+            blankWidth = blankWidth,
+            blankHeight = blankHeight,
+            blankBackgroundColor = blankBackgroundColor
         )
     }
 
@@ -103,7 +112,11 @@ object ImageExportManager {
         cachedSourceFilePath: String?,
         snapshot: EditorSnapshot,
         settings: ExportSettings,
-        targetSafUri: Uri? = null
+        targetSafUri: Uri? = null,
+        isBlankProject: Boolean = false,
+        blankWidth: Int = 1080,
+        blankHeight: Int = 1080,
+        blankBackgroundColor: Int = android.graphics.Color.TRANSPARENT
     ): Result<ExportResult> = withContext(Dispatchers.IO) {
         runCatching {
             val frame = ExportRenderer.renderFullForExport(
@@ -112,7 +125,11 @@ object ImageExportManager {
                 sourceDrawableRes = sourceDrawableRes,
                 cachedSourceFilePath = cachedSourceFilePath,
                 snapshot = snapshot,
-                settings = settings
+                settings = settings,
+                isBlankProject = isBlankProject,
+                blankWidth = blankWidth,
+                blankHeight = blankHeight,
+                blankBackgroundColor = blankBackgroundColor
             ).getOrThrow()
 
             val bitmap = frame.bitmap

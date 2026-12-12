@@ -547,6 +547,7 @@ enum class EditorToolType(
     FILTERS(R.string.ed_tool_filters, R.drawable.ic_filters),
     EFFECTS(R.string.ed_tool_effects, R.drawable.ic_effects),
     BLUR(R.string.ed_tool_blur, R.drawable.ic_blur_bg),
+    IMPORT_IMAGE(R.string.ed_tool_import_image, R.drawable.ic_add_photo),
     TEXT(R.string.ed_tool_text, R.drawable.ic_text),
     SHAPE(R.string.ed_tool_shape, R.drawable.ic_shapes),
     STICKERS(R.string.ed_tool_stickers, R.drawable.ic_stickers),

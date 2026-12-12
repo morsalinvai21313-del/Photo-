@@ -2,10 +2,13 @@ package com.example.ui.widgets
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -27,11 +30,48 @@ class EditorCanvasView @JvmOverloads constructor(
 
     private val drawMatrix = Matrix()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val canvasDisplayRect = RectF()
+    private val checkerPaint: Paint by lazy {
+        val cellPx = (10f * resources.displayMetrics.density).roundToInt().coerceIn(8, 28)
+        val tile = Bitmap.createBitmap(cellPx * 2, cellPx * 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(tile)
+        val light = Paint().apply { color = 0xFF282830.toInt() }
+        val dark = Paint().apply { color = 0xFF1B1B22.toInt() }
+        c.drawRect(0f, 0f, (cellPx * 2).toFloat(), (cellPx * 2).toFloat(), dark)
+        c.drawRect(0f, 0f, cellPx.toFloat(), cellPx.toFloat(), light)
+        c.drawRect(cellPx.toFloat(), cellPx.toFloat(), (cellPx * 2).toFloat(), (cellPx * 2).toFloat(), light)
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+    private val frameBorderPaint: Paint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (1.25f * resources.displayMetrics.density).coerceAtLeast(1f)
+            color = 0xFF3E3E48.toInt()
+        }
+    }
 
     private var fitScale = 1f
     private var currentZoomFactor = 1f // 1f = Fit-to-Screen
     private var panX = 0f
     private var panY = 0f
+
+    var showTransparentCheckerboard: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var drawCanvasFrame: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
 
     var gesturesEnabled: Boolean = true
     var onZoomChanged: ((zoomPercent: Int, isFit: Boolean) -> Unit)? = null
@@ -101,10 +141,13 @@ class EditorCanvasView @JvmOverloads constructor(
     )
 
     fun setBitmap(newBitmap: Bitmap?, origW: Int = 0, origH: Int = 0, resetTransform: Boolean = false) {
-        val sizeChanged = bitmap == null ||
+        val currentBmp = bitmap
+        val sizeChanged = currentBmp == null ||
+            currentBmp.isRecycled ||
             newBitmap == null ||
-            bitmap?.width != newBitmap.width ||
-            bitmap?.height != newBitmap.height
+            newBitmap.isRecycled ||
+            currentBmp.width != newBitmap.width ||
+            currentBmp.height != newBitmap.height
         bitmap = newBitmap
         if (origW > 0 && origH > 0) {
             originalWidth = origW
@@ -116,9 +159,16 @@ class EditorCanvasView @JvmOverloads constructor(
             panX = 0f
             panY = 0f
             notifyZoom()
+        } else {
+            recomputeFitScale()
+            clampPan()
         }
         invalidate()
-        post { onImageBoundsUpdated?.invoke(getImageDisplayRect()) }
+        if (width > 0 && height > 0) {
+            onImageBoundsUpdated?.invoke(getImageDisplayRect())
+        } else {
+            post { onImageBoundsUpdated?.invoke(getImageDisplayRect()) }
+        }
     }
 
     fun fitToScreen() {
@@ -132,12 +182,12 @@ class EditorCanvasView @JvmOverloads constructor(
     }
 
     fun toggleFitOrOriginalZoom() {
-        val bmp = bitmap ?: return
+        val bmp = bitmap?.takeIf { !it.isRecycled } ?: return
         if (abs(currentZoomFactor - 1f) > 0.08f) {
             fitToScreen()
         } else {
             val targetOrigW = if (originalWidth > 0) originalWidth else bmp.width
-            val scaleFor100 = (targetOrigW.toFloat() / bmp.width.toFloat()) / fitScale.coerceAtLeast(0.01f)
+            val scaleFor100 = (targetOrigW.toFloat() / bmp.width.coerceAtLeast(1).toFloat()) / fitScale.coerceAtLeast(0.01f)
             currentZoomFactor = scaleFor100.coerceIn(1.25f, 5.0f)
             panX = 0f
             panY = 0f
@@ -150,6 +200,9 @@ class EditorCanvasView @JvmOverloads constructor(
 
     fun getImageDisplayRect(): RectF {
         val bmp = bitmap ?: return RectF()
+        if (bmp.isRecycled || width <= 0 || height <= 0 || bmp.width <= 0 || bmp.height <= 0) {
+            return RectF()
+        }
         val totalScale = fitScale * currentZoomFactor
         val dispW = bmp.width * totalScale
         val dispH = bmp.height * totalScale
@@ -163,11 +216,14 @@ class EditorCanvasView @JvmOverloads constructor(
         recomputeFitScale()
         clampPan()
         notifyZoom()
-        post { onImageBoundsUpdated?.invoke(getImageDisplayRect()) }
+        if (w > 0 && h > 0) {
+            onImageBoundsUpdated?.invoke(getImageDisplayRect())
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!gesturesEnabled || bitmap == null) return false
+        val bmp = bitmap
+        if (!gesturesEnabled || bmp == null || bmp.isRecycled) return false
         val scaleHandled = scaleDetector.onTouchEvent(event)
         val gestureHandled = gestureDetector.onTouchEvent(event)
         return scaleHandled || gestureHandled || super.onTouchEvent(event)
@@ -176,7 +232,7 @@ class EditorCanvasView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
-        if (bmp.isRecycled) return
+        if (bmp.isRecycled || width <= 0 || height <= 0) return
 
         val totalScale = fitScale * currentZoomFactor
         val dispW = bmp.width * totalScale
@@ -184,15 +240,24 @@ class EditorCanvasView @JvmOverloads constructor(
         val left = (width - dispW) / 2f + panX
         val top = (height - dispH) / 2f + panY
 
+        canvasDisplayRect.set(left, top, left + dispW, top + dispH)
+        if (showTransparentCheckerboard) {
+            canvas.drawRect(canvasDisplayRect, checkerPaint)
+        }
+
         drawMatrix.reset()
         drawMatrix.postScale(totalScale, totalScale)
         drawMatrix.postTranslate(left, top)
         canvas.drawBitmap(bmp, drawMatrix, bitmapPaint)
+
+        if (drawCanvasFrame || showTransparentCheckerboard) {
+            canvas.drawRect(canvasDisplayRect, frameBorderPaint)
+        }
     }
 
     private fun recomputeFitScale() {
         val bmp = bitmap ?: return
-        if (width <= 0 || height <= 0 || bmp.width <= 0 || bmp.height <= 0) return
+        if (bmp.isRecycled || width <= 0 || height <= 0 || bmp.width <= 0 || bmp.height <= 0) return
         val padding = resources.displayMetrics.density * 16f
         val availW = (width - padding).coerceAtLeast(1f)
         val availH = (height - padding).coerceAtLeast(1f)
@@ -201,6 +266,7 @@ class EditorCanvasView @JvmOverloads constructor(
 
     private fun clampPan() {
         val bmp = bitmap ?: return
+        if (bmp.isRecycled || width <= 0 || height <= 0) return
         val totalScale = fitScale * currentZoomFactor
         val dispW = bmp.width * totalScale
         val dispH = bmp.height * totalScale

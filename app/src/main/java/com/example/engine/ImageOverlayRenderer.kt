@@ -26,12 +26,23 @@ data class OverlayHitBox(
 
 object ImageOverlayRenderer {
 
-    private val bitmapLayerCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private data class CachedFxOverlay(
+        val bitmap: Bitmap,
+        val normBox: RectF
+    )
+
+    private val bitmapLayerCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = if (value.isRecycled) 0 else value.byteCount
+    }
+
+    private val overlayFxCache = object : LruCache<String, CachedFxOverlay>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: CachedFxOverlay): Int =
+            if (value.bitmap.isRecycled) 0 else value.bitmap.byteCount
     }
 
     fun clearCache() {
         bitmapLayerCache.evictAll()
+        overlayFxCache.evictAll()
         StickerRenderer.clearCache()
     }
 
@@ -106,36 +117,76 @@ object ImageOverlayRenderer {
                 val fxScale = min(1f, maxSideCap / max(imageRect.width(), imageRect.height()).coerceAtLeast(1f))
                 val offW = (imageRect.width() * fxScale).roundToInt().coerceIn(32, 2048)
                 val offH = (imageRect.height() * fxScale).roundToInt().coerceIn(32, 2048)
-                val localBmp = runCatching { Bitmap.createBitmap(offW, offH, Bitmap.Config.ARGB_8888) }.getOrNull()
-                if (localBmp == null) {
-                    val box = drawDirect(canvas, imageRect)
-                    if (!box.isEmpty) hitBoxes.add(OverlayHitBox(layerId, box))
-                } else {
-                    val offCanvas = Canvas(localBmp)
-                    val offRect = RectF(0f, 0f, offW.toFloat(), offH.toFloat())
-                    val localBox = drawDirect(offCanvas, offRect)
-                    val effected = EffectRenderer.renderEffectStack(
-                        source = localBmp,
-                        stack = layerEffects,
-                        useCache = usePreviewCache,
-                        preserveSourceAlpha = true
-                    )
-                    if (!localBmp.isRecycled && effected !== localBmp) localBmp.recycle()
+                val layerHash = textMap[layerId]?.hashCode()
+                    ?: shapeMap[layerId]?.hashCode()
+                    ?: stickerMap[layerId]?.hashCode()
+                    ?: imageMap[layerId]?.hashCode()
+                    ?: mergedMap[layerId]?.hashCode()
+                    ?: 0
+                val fxKey = if (usePreviewCache) {
+                    "${layerId}_${offW}x${offH}_${groupOpacity}_${layerHash}_${layerEffects.hashCode()}"
+                } else null
 
+                val cachedFx = fxKey?.let { overlayFxCache.get(it)?.takeIf { entry -> !entry.bitmap.isRecycled } }
+                if (cachedFx != null) {
                     val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                         BlendModeRenderer.applyPaintBlendMode(this, blendMode)
                     }
-                    canvas.drawBitmap(effected, null, imageRect, drawPaint)
-                    if (!effected.isRecycled) effected.recycle()
-
-                    if (!localBox.isEmpty) {
+                    canvas.drawBitmap(cachedFx.bitmap, null, imageRect, drawPaint)
+                    if (!cachedFx.normBox.isEmpty) {
                         val mapped = RectF(
-                            imageRect.left + (localBox.left / offW.toFloat()) * imageRect.width(),
-                            imageRect.top + (localBox.top / offH.toFloat()) * imageRect.height(),
-                            imageRect.left + (localBox.right / offW.toFloat()) * imageRect.width(),
-                            imageRect.top + (localBox.bottom / offH.toFloat()) * imageRect.height()
+                            imageRect.left + cachedFx.normBox.left * imageRect.width(),
+                            imageRect.top + cachedFx.normBox.top * imageRect.height(),
+                            imageRect.left + cachedFx.normBox.right * imageRect.width(),
+                            imageRect.top + cachedFx.normBox.bottom * imageRect.height()
                         )
                         hitBoxes.add(OverlayHitBox(layerId, mapped))
+                    }
+                } else {
+                    val localBmp = runCatching { Bitmap.createBitmap(offW, offH, Bitmap.Config.ARGB_8888) }.getOrNull()
+                    if (localBmp == null) {
+                        val box = drawDirect(canvas, imageRect)
+                        if (!box.isEmpty) hitBoxes.add(OverlayHitBox(layerId, box))
+                    } else {
+                        val offCanvas = Canvas(localBmp)
+                        val offRect = RectF(0f, 0f, offW.toFloat(), offH.toFloat())
+                        val localBox = drawDirect(offCanvas, offRect)
+                        val effected = EffectRenderer.renderEffectStack(
+                            source = localBmp,
+                            stack = layerEffects,
+                            useCache = usePreviewCache,
+                            preserveSourceAlpha = true
+                        )
+                        if (!localBmp.isRecycled && effected !== localBmp) localBmp.recycle()
+
+                        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                            BlendModeRenderer.applyPaintBlendMode(this, blendMode)
+                        }
+                        canvas.drawBitmap(effected, null, imageRect, drawPaint)
+                        val normBox = if (!localBox.isEmpty) {
+                            RectF(
+                                localBox.left / offW.toFloat(),
+                                localBox.top / offH.toFloat(),
+                                localBox.right / offW.toFloat(),
+                                localBox.bottom / offH.toFloat()
+                            )
+                        } else RectF()
+
+                        if (fxKey != null && !effected.isRecycled && effected.byteCount <= 4 * 1024 * 1024) {
+                            overlayFxCache.put(fxKey, CachedFxOverlay(effected, normBox))
+                        } else if (!effected.isRecycled) {
+                            effected.recycle()
+                        }
+
+                        if (!normBox.isEmpty) {
+                            val mapped = RectF(
+                                imageRect.left + normBox.left * imageRect.width(),
+                                imageRect.top + normBox.top * imageRect.height(),
+                                imageRect.left + normBox.right * imageRect.width(),
+                                imageRect.top + normBox.bottom * imageRect.height()
+                            )
+                            hitBoxes.add(OverlayHitBox(layerId, mapped))
+                        }
                     }
                 }
             }
@@ -341,5 +392,4 @@ object ImageOverlayRenderer {
             }
         }
     }
-
 }

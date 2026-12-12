@@ -2,6 +2,7 @@ package com.example.ui.editor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.lifecycle.ViewModel
@@ -26,6 +27,7 @@ import com.example.engine.LayerZOrderAction
 import com.example.engine.ObjectAlignmentAction
 import com.example.engine.ObjectAlignmentManager
 import com.example.engine.ObjectTransformManager
+import com.example.engine.PixoraProjectRepository
 import com.example.model.AdjustmentState
 import com.example.model.AdjustmentType
 import com.example.model.AppliedEffectNode
@@ -54,6 +56,8 @@ import com.example.model.MaskStroke
 import com.example.model.MaskToolMode
 import com.example.model.MergedOverlayLayer
 import com.example.model.NormalizedRect
+import com.example.model.PixoraProjectConfig
+import com.example.model.PixoraProjectDocument
 import com.example.model.ShapeEmbossStyle
 import com.example.model.ShapeGlowStyle
 import com.example.model.ShapeOverlayLayer
@@ -84,7 +88,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
+import kotlin.math.min
 
 enum class EyedropperTarget {
     TEXT_FILL,
@@ -102,6 +108,11 @@ data class EditorUiState(
     val isLoading: Boolean = false,
     val hasImage: Boolean = false,
     val hasAlpha: Boolean = false,
+    val projectId: String = "",
+    val projectName: String = "Untitled Project",
+    val isBlankProject: Boolean = false,
+    val canvasBackgroundColor: Int = Color.TRANSPARENT,
+    val isTransparentCanvas: Boolean = true,
     val loadError: String? = null,
     val isPermissionError: Boolean = false,
     val originalWidth: Int = 0,
@@ -137,6 +148,9 @@ data class EditorUiState(
     val isExportedClean: Boolean = true,
     val exportStatus: ExportStatus = ExportStatus.Idle
 ) {
+    val isEmptyCanvas: Boolean
+        get() = hasImage && isBlankProject && !workingSnapshot.hasChanges()
+
     val hasUnsavedChanges: Boolean
         get() = !isExportedClean && (committedSnapshot.hasChanges() || workingSnapshot != committedSnapshot)
 
@@ -267,6 +281,11 @@ class EditorViewModel : ViewModel() {
                         isLoading = false,
                         hasImage = true,
                         hasAlpha = doc.hasAlpha,
+                        projectId = doc.projectId,
+                        projectName = doc.projectName,
+                        isBlankProject = doc.isBlankProject,
+                        canvasBackgroundColor = doc.canvasBackgroundColor,
+                        isTransparentCanvas = doc.isTransparentCanvas,
                         loadError = null,
                         isPermissionError = false,
                         originalWidth = doc.originalWidth,
@@ -276,6 +295,7 @@ class EditorViewModel : ViewModel() {
                         workingSnapshot = doc.snapshot,
                         committedSnapshot = doc.snapshot,
                         selectedOverlayLayerId = null,
+                        selectedLayerIds = emptySet(),
                         canUndo = false,
                         canRedo = false,
                         isExportedClean = true
@@ -301,6 +321,220 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun startBlankProject(
+        context: Context,
+        config: PixoraProjectConfig,
+        initialTool: EditorToolType? = null
+    ) {
+        ColorStudioManager.ensureLoaded(context.applicationContext)
+        FontManager.ensureLoaded(context.applicationContext)
+        StickerLibraryRepository.ensureLoaded(context.applicationContext)
+
+        sourceUri = null
+        sourceDrawableRes = null
+        cachedSourceFilePath = null
+
+        val previewBitmap = ImageLoaderHelper.createBlankCanvasBitmap(
+            targetWidth = config.canvasWidth,
+            targetHeight = config.canvasHeight,
+            backgroundColor = config.backgroundColor
+        )
+        val doc = EditorSessionManager.startBlankProjectDocument(config, previewBitmap)
+        historyManager = doc.historyManager
+        panelBaselineSnapshot = doc.snapshot
+
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                hasImage = true,
+                hasAlpha = doc.hasAlpha,
+                projectId = doc.projectId,
+                projectName = doc.projectName,
+                isBlankProject = true,
+                canvasBackgroundColor = doc.canvasBackgroundColor,
+                isTransparentCanvas = doc.isTransparentCanvas,
+                loadError = null,
+                isPermissionError = false,
+                originalWidth = doc.originalWidth,
+                originalHeight = doc.originalHeight,
+                originalPreviewBitmap = previewBitmap,
+                renderedBitmap = previewBitmap,
+                workingSnapshot = doc.snapshot,
+                committedSnapshot = doc.snapshot,
+                selectedOverlayLayerId = null,
+                selectedLayerIds = emptySet(),
+                activeTool = null,
+                isEyedropperActive = false,
+                isMaskEditing = false,
+                canUndo = false,
+                canRedo = false,
+                isExportedClean = true
+            )
+        }
+        generateFilterThumbnails(previewBitmap)
+        generateEffectThumbnails(previewBitmap)
+        if (initialTool != null) {
+            selectTool(initialTool)
+        }
+    }
+
+    fun updateBlankCanvasConfig(
+        canvasWidth: Int,
+        canvasHeight: Int,
+        backgroundColor: Int,
+        isTransparent: Boolean,
+        projectName: String? = null
+    ) {
+        val state = _uiState.value
+        if (!state.hasImage) return
+        val newPreview = ImageLoaderHelper.createBlankCanvasBitmap(
+            targetWidth = canvasWidth,
+            targetHeight = canvasHeight,
+            backgroundColor = backgroundColor
+        )
+        val updatedDoc = EditorSessionManager.updateBlankCanvasDocument(
+            canvasWidth = canvasWidth,
+            canvasHeight = canvasHeight,
+            backgroundColor = backgroundColor,
+            isTransparent = isTransparent,
+            newPreviewBitmap = newPreview,
+            projectName = projectName
+        ) ?: return
+
+        _uiState.update {
+            it.copy(
+                projectName = updatedDoc.projectName,
+                hasAlpha = updatedDoc.hasAlpha,
+                canvasBackgroundColor = updatedDoc.canvasBackgroundColor,
+                isTransparentCanvas = updatedDoc.isTransparentCanvas,
+                originalWidth = updatedDoc.originalWidth,
+                originalHeight = updatedDoc.originalHeight,
+                originalPreviewBitmap = newPreview,
+                isExportedClean = false
+            )
+        }
+        generateFilterThumbnails(newPreview)
+        generateEffectThumbnails(newPreview)
+        scheduleRender(immediate = true)
+    }
+
+    fun loadPixoraProject(
+        context: Context,
+        project: PixoraProjectDocument,
+        initialTool: EditorToolType? = null
+    ) {
+        val appCtx = context.applicationContext
+        ColorStudioManager.ensureLoaded(appCtx)
+        FontManager.ensureLoaded(appCtx)
+        StickerLibraryRepository.ensureLoaded(appCtx)
+
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                loadError = null,
+                isPermissionError = false,
+                activeTool = null,
+                isEyedropperActive = false
+            )
+        }
+
+        viewModelScope.launch {
+            val (resolvedUri, previewBitmap) = withContext(Dispatchers.IO) {
+                if (project.isBlankCanvas) {
+                    null to ImageLoaderHelper.createBlankCanvasBitmap(
+                        targetWidth = project.canvasWidth,
+                        targetHeight = project.canvasHeight,
+                        backgroundColor = project.canvasBackgroundColor
+                    )
+                } else {
+                    val uri = project.sourceUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    val cachedExists = project.cachedSourceFilePath?.let(::File)?.exists() == true
+                    val loaded = if (cachedExists) {
+                        ImageLoaderHelper.loadPreview(appCtx, null, project.sourceDrawableRes, project.cachedSourceFilePath).getOrNull()
+                    } else {
+                        null
+                    } ?: ImageLoaderHelper.loadPreview(appCtx, uri, project.sourceDrawableRes, project.cachedSourceFilePath).getOrNull()
+
+                    if (loaded != null) {
+                        uri to loaded.previewBitmap
+                    } else {
+                        uri to ImageLoaderHelper.createBlankCanvasBitmap(
+                            targetWidth = project.canvasWidth,
+                            targetHeight = project.canvasHeight,
+                            backgroundColor = project.canvasBackgroundColor
+                        )
+                    }
+                }
+            }
+
+            val doc = EditorSessionManager.restoreProjectDocument(
+                project = project,
+                sourceUri = resolvedUri,
+                previewBitmap = previewBitmap
+            )
+            sourceUri = doc.sourceUri
+            sourceDrawableRes = doc.sourceDrawableRes
+            cachedSourceFilePath = doc.cachedSourceFilePath
+            historyManager = doc.historyManager
+            panelBaselineSnapshot = doc.snapshot
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    hasImage = true,
+                    hasAlpha = doc.hasAlpha,
+                    projectId = doc.projectId,
+                    projectName = doc.projectName,
+                    isBlankProject = doc.isBlankProject,
+                    canvasBackgroundColor = doc.canvasBackgroundColor,
+                    isTransparentCanvas = doc.isTransparentCanvas,
+                    loadError = null,
+                    isPermissionError = false,
+                    originalWidth = doc.originalWidth,
+                    originalHeight = doc.originalHeight,
+                    originalPreviewBitmap = previewBitmap,
+                    renderedBitmap = previewBitmap,
+                    workingSnapshot = doc.snapshot,
+                    committedSnapshot = doc.snapshot,
+                    selectedOverlayLayerId = doc.snapshot.effectiveOverlayOrder().lastOrNull(),
+                    selectedLayerIds = emptySet(),
+                    activeEffectNodeId = doc.snapshot.effectStack.lastOrNull()?.id,
+                    canUndo = false,
+                    canRedo = false,
+                    isExportedClean = true
+                )
+            }
+            generateFilterThumbnails(previewBitmap)
+            generateEffectThumbnails(previewBitmap)
+            scheduleRender(immediate = true)
+            if (initialTool != null) {
+                selectTool(initialTool)
+            }
+        }
+    }
+
+    fun buildProjectDocument(context: Context? = null): PixoraProjectDocument? {
+        val doc = EditorSessionManager.getActiveDocument() ?: return null
+        return PixoraProjectRepository.fromEditorDocument(
+            context = context,
+            doc = doc,
+            snapshot = _uiState.value.committedSnapshot
+        )
+    }
+
+    fun saveWorkspaceProject(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
+        val proj = buildProjectDocument(context.applicationContext)
+        if (proj == null) {
+            onComplete?.invoke(false)
+            return
+        }
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            val saved = PixoraProjectRepository.saveProjectToWorkspace(appCtx, proj, embedLocalAssets = true)
+            onComplete?.invoke(saved.isSuccess)
+        }
+    }
+
     private fun attachExistingDocument(doc: EditorDocument, initialTool: EditorToolType?) {
         sourceUri = doc.sourceUri
         sourceDrawableRes = doc.sourceDrawableRes
@@ -314,6 +548,11 @@ class EditorViewModel : ViewModel() {
                 isLoading = false,
                 hasImage = true,
                 hasAlpha = doc.hasAlpha,
+                projectId = doc.projectId,
+                projectName = doc.projectName,
+                isBlankProject = doc.isBlankProject,
+                canvasBackgroundColor = doc.canvasBackgroundColor,
+                isTransparentCanvas = doc.isTransparentCanvas,
                 loadError = null,
                 isPermissionError = false,
                 originalWidth = doc.originalWidth,
@@ -345,13 +584,17 @@ class EditorViewModel : ViewModel() {
 
         when (tool) {
             EditorToolType.BLUR -> {
+                val blurNode = state.activeEffectNodeId
+                    ?.let { id -> currentCommitted.effectStack.firstOrNull { it.id == id && it.type.category == VisualEffectCategory.BLUR } }
+                    ?: currentCommitted.effectStack.lastOrNull { fx -> fx.type.category == VisualEffectCategory.BLUR }
+                    ?: currentCommitted.effectStack.lastOrNull()
                 _uiState.update {
                     it.copy(
                         activeTool = EditorToolType.BLUR,
                         selectedEffect = EffectType.BLUR,
                         effectBrowseCategory = VisualEffectCategory.BLUR,
-                        fxTargetLayerId = EditorLayerItem.LAYER_MAIN_IMAGE_ID,
-                        activeEffectNodeId = currentCommitted.effectStack.lastOrNull()?.id,
+                        fxTargetLayerId = blurNode?.targetLayerId ?: EditorLayerItem.LAYER_MAIN_IMAGE_ID,
+                        activeEffectNodeId = blurNode?.id,
                         isMaskEditing = false,
                         isEyedropperActive = false,
                         workingSnapshot = currentCommitted
@@ -359,11 +602,16 @@ class EditorViewModel : ViewModel() {
                 }
             }
             EditorToolType.EFFECTS -> {
+                val preserved = state.activeEffectNodeId
+                    ?.takeIf { id -> currentCommitted.effectStack.any { it.id == id } }
+                    ?.let { id -> currentCommitted.effectStack.firstOrNull { it.id == id } }
+                    ?: currentCommitted.effectStack.lastOrNull()
                 _uiState.update {
                     it.copy(
                         activeTool = EditorToolType.EFFECTS,
                         effectBrowseCategory = null,
-                        activeEffectNodeId = currentCommitted.effectStack.lastOrNull()?.id,
+                        fxTargetLayerId = preserved?.targetLayerId ?: it.fxTargetLayerId,
+                        activeEffectNodeId = preserved?.id,
                         isMaskEditing = false,
                         isEyedropperActive = false,
                         workingSnapshot = currentCommitted
@@ -451,6 +699,9 @@ class EditorViewModel : ViewModel() {
                 historyManager.recordState(panelBaselineSnapshot, updated)
                 EditorSessionManager.updateActiveSnapshot(updated, markDirty = true)
             }
+            val preservedActiveId = state.activeEffectNodeId
+                ?.takeIf { id -> updated.effectStack.any { it.id == id } }
+                ?: updated.effectStack.lastOrNull()?.id
             _uiState.update {
                 it.copy(
                     activeTool = null,
@@ -458,13 +709,16 @@ class EditorViewModel : ViewModel() {
                     isMaskEditing = false,
                     committedSnapshot = updated,
                     workingSnapshot = updated,
-                    activeEffectNodeId = updated.effectStack.lastOrNull()?.id,
+                    activeEffectNodeId = preservedActiveId,
                     canUndo = historyManager.canUndo(),
                     canRedo = historyManager.canRedo(),
                     isExportedClean = if (updated != panelBaselineSnapshot) false else it.isExportedClean
                 )
             }
         } else {
+            val preservedActiveId = state.activeEffectNodeId
+                ?.takeIf { id -> panelBaselineSnapshot.effectStack.any { it.id == id } }
+                ?: panelBaselineSnapshot.effectStack.lastOrNull()?.id
             _uiState.update {
                 it.copy(
                     activeTool = null,
@@ -472,7 +726,7 @@ class EditorViewModel : ViewModel() {
                     isMaskEditing = false,
                     workingSnapshot = panelBaselineSnapshot,
                     committedSnapshot = panelBaselineSnapshot,
-                    activeEffectNodeId = panelBaselineSnapshot.effectStack.lastOrNull()?.id
+                    activeEffectNodeId = preservedActiveId
                 )
             }
         }
@@ -1754,26 +2008,96 @@ class EditorViewModel : ViewModel() {
     }
 
     fun addImageOverlayLayer(context: Context, uri: Uri) {
+        addMultipleImageOverlayLayers(context, listOf(uri))
+    }
+
+    fun addMultipleImageOverlayLayers(
+        context: Context,
+        uris: List<Uri>,
+        onComplete: ((Int) -> Unit)? = null
+    ) {
+        if (uris.isEmpty()) {
+            onComplete?.invoke(0)
+            return
+        }
+        val appCtx = context.applicationContext
+        val canvasW = _uiState.value.originalWidth.coerceAtLeast(100)
+        val canvasH = _uiState.value.originalHeight.coerceAtLeast(100)
+
         viewModelScope.launch {
-            val cached = ImageLoaderHelper.cacheBackgroundUri(context.applicationContext, uri)
-            cached.onSuccess { path ->
-                val newId = "img_${UUID.randomUUID()}"
-                val snap = _uiState.value.workingSnapshot
-                val count = snap.imageOverlays.size + 1
-                val newLayer = ImageOverlayLayer(
-                    id = newId,
-                    customName = "Image Layer $count",
-                    cachedImagePath = path
-                )
-                val nextSnap = snap.copy(
-                    imageOverlays = snap.imageOverlays + newLayer,
-                    overlayOrder = snap.effectiveOverlayOrder() + newId
-                )
-                commitLayerSnapshot(
-                    nextSnap = nextSnap,
-                    selectedOverlayId = newId
+            val importedList = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    ImageLoaderHelper.importOverlayImage(appCtx, uri).getOrNull()
+                }
+            }
+            if (importedList.isEmpty()) {
+                onComplete?.invoke(0)
+                return@launch
+            }
+
+            if (_uiState.value.activeTool != null && _uiState.value.activeTool != EditorToolType.LAYERS) {
+                closeActiveToolPanel(commit = true)
+            }
+
+            val baseSnap = _uiState.value.committedSnapshot
+            val canvasShort = min(canvasW, canvasH).toFloat().coerceAtLeast(1f)
+            val canvasLongRatioW = canvasW.toFloat() / canvasShort
+            val canvasLongRatioH = canvasH.toFloat() / canvasShort
+            val baseFraction = if (importedList.size == 1 && baseSnap.imageOverlays.isEmpty()) 0.58f else 0.44f
+
+            val existingCount = baseSnap.imageOverlays.size
+            val newLayers = importedList.mapIndexed { idx, imported ->
+                val aspect = imported.width.toFloat() / imported.height.coerceAtLeast(1).toFloat()
+                var wRatio: Float
+                var hRatio: Float
+                if (imported.width >= imported.height) {
+                    wRatio = baseFraction * min(1.35f, canvasLongRatioW)
+                    hRatio = wRatio / aspect
+                    val maxH = canvasLongRatioH * 0.82f
+                    if (hRatio > maxH) {
+                        hRatio = maxH
+                        wRatio = hRatio * aspect
+                    }
+                } else {
+                    hRatio = baseFraction * min(1.35f, canvasLongRatioH)
+                    wRatio = hRatio * aspect
+                    val maxW = canvasLongRatioW * 0.82f
+                    if (wRatio > maxW) {
+                        wRatio = maxW
+                        hRatio = wRatio / aspect
+                    }
+                }
+                val step = if (importedList.size > 1) {
+                    idx - (importedList.size - 1) / 2f
+                } else {
+                    ((existingCount % 5) - 2) * 0.5f
+                }
+                val posX = (0.5f + step * 0.065f).coerceIn(0.18f, 0.82f)
+                val posY = (0.5f + step * 0.065f).coerceIn(0.18f, 0.82f)
+                val layerNum = existingCount + idx + 1
+                val cleanLabel = imported.displayName.takeIf { it.isNotBlank() } ?: "Image Layer $layerNum"
+                ImageOverlayLayer(
+                    id = "img_${UUID.randomUUID()}",
+                    customName = cleanLabel,
+                    cachedImagePath = imported.cachedPath,
+                    x = posX,
+                    y = posY,
+                    widthRatio = wRatio.coerceIn(0.06f, 2.8f),
+                    heightRatio = hRatio.coerceIn(0.06f, 2.8f),
+                    aspectLocked = true
                 )
             }
+
+            val nextSnap = baseSnap.copy(
+                imageOverlays = baseSnap.imageOverlays + newLayers,
+                overlayOrder = baseSnap.effectiveOverlayOrder() + newLayers.map { it.id }
+            )
+            commitLayerSnapshot(
+                nextSnap = nextSnap,
+                selectedOverlayId = newLayers.last().id
+            )
+            _uiState.update { it.copy(isComparingBefore = false) }
+            onComplete?.invoke(newLayers.size)
         }
     }
 
@@ -1973,12 +2297,21 @@ class EditorViewModel : ViewModel() {
 
         viewModelScope.launch {
             val flattenedSnap = withContext(Dispatchers.IO) {
-                val fullRes = ImageLoaderHelper.loadFullResolution(
-                    context = appCtx,
-                    uri = sourceUri,
-                    drawableRes = sourceDrawableRes,
-                    cachedFilePath = cachedSourceFilePath
-                ).getOrNull()
+                val fullRes = if (state.isBlankProject && sourceUri == null && sourceDrawableRes == null && cachedSourceFilePath == null) {
+                    ImageLoaderHelper.createBlankCanvasBitmap(
+                        targetWidth = state.originalWidth,
+                        targetHeight = state.originalHeight,
+                        backgroundColor = state.canvasBackgroundColor,
+                        maxDimCap = 4096
+                    )
+                } else {
+                    ImageLoaderHelper.loadFullResolution(
+                        context = appCtx,
+                        uri = sourceUri,
+                        drawableRes = sourceDrawableRes,
+                        cachedFilePath = cachedSourceFilePath
+                    ).getOrNull()
+                }
                 val sourceForFlatten = fullRes ?: previewFallback ?: return@withContext null
                 try {
                     LayerOperationsManager.flattenProjectSnapshot(appCtx, snap, sourceForFlatten)
@@ -2044,7 +2377,11 @@ class EditorViewModel : ViewModel() {
                 snapshot = state.committedSnapshot,
                 format = format,
                 quality = quality,
-                rawFileName = fileName
+                rawFileName = fileName,
+                isBlankProject = state.isBlankProject,
+                blankWidth = state.originalWidth,
+                blankHeight = state.originalHeight,
+                blankBackgroundColor = state.canvasBackgroundColor
             )
             result.onSuccess { exportResult ->
                 EditorSessionManager.markExportedClean()

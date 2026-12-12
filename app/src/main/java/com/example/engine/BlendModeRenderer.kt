@@ -26,6 +26,9 @@ object BlendModeRenderer {
         opacity: Float = 1f,
         maskAlpha: IntArray? = null
     ): Bitmap {
+        if (backdrop.isRecycled || backdrop.width <= 0 || backdrop.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
         val w = backdrop.width
         val h = backdrop.height
         val out = if (backdrop.isMutable && backdrop.config == Bitmap.Config.ARGB_8888) {
@@ -33,6 +36,7 @@ object BlendModeRenderer {
         } else {
             backdrop.copy(Bitmap.Config.ARGB_8888, true)
         }
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return out
 
         val normOpacity = opacity.coerceIn(0f, 1f)
         if (normOpacity <= 0.001f) return out
@@ -43,57 +47,68 @@ object BlendModeRenderer {
             source
         }
 
-        val total = w * h
-        val dstPixels = IntArray(total)
-        val srcPixels = IntArray(total)
-        out.getPixels(dstPixels, 0, w, 0, 0, w, h)
-        scaledSrc.getPixels(srcPixels, 0, w, 0, 0, w, h)
-        if (scaledSrc !== source && !scaledSrc.isRecycled) scaledSrc.recycle()
+        val stripRows = (262_144 / w).coerceIn(1, h)
+        val dstStrip = IntArray(w * stripRows)
+        val srcStrip = IntArray(w * stripRows)
+        val validMask = maskAlpha?.takeIf { it.size >= w * h }
 
-        for (i in 0 until total) {
-            val sp = srcPixels[i]
-            val maskMult = if (maskAlpha != null) (maskAlpha[i].coerceIn(0, 255) / 255f) else 1f
-            val saRaw = ((sp ushr 24) and 0xFF) / 255f
-            val sa = (saRaw * normOpacity * maskMult).coerceIn(0f, 1f)
-            if (sa <= 0.002f) continue
+        var startY = 0
+        while (startY < h) {
+            val rows = min(stripRows, h - startY)
+            val count = rows * w
+            val maskOffset = startY * w
 
-            val dp = dstPixels[i]
-            val da = ((dp ushr 24) and 0xFF) / 255f
+            out.getPixels(dstStrip, 0, w, 0, startY, w, rows)
+            scaledSrc.getPixels(srcStrip, 0, w, 0, startY, w, rows)
 
-            val sr = ((sp ushr 16) and 0xFF) / 255f
-            val sg = ((sp ushr 8) and 0xFF) / 255f
-            val sb = (sp and 0xFF) / 255f
+            for (i in 0 until count) {
+                val sp = srcStrip[i]
+                val maskMult = if (validMask != null) {
+                    validMask[maskOffset + i].coerceIn(0, 255) / 255f
+                } else {
+                    1f
+                }
+                val saRaw = ((sp ushr 24) and 0xFF) / 255f
+                val sa = (saRaw * normOpacity * maskMult).coerceIn(0f, 1f)
+                if (sa <= 0.002f) continue
 
-            val dr = ((dp ushr 16) and 0xFF) / 255f
-            val dg = ((dp ushr 8) and 0xFF) / 255f
-            val db = (dp and 0xFF) / 255f
+                val dp = dstStrip[i]
+                val da = ((dp ushr 24) and 0xFF) / 255f
 
-            val br = blendChannel(dr, sr, blendMode)
-            val bg = blendChannel(dg, sg, blendMode)
-            val bb = blendChannel(db, sb, blendMode)
+                val sr = ((sp ushr 16) and 0xFF) / 255f
+                val sg = ((sp ushr 8) and 0xFF) / 255f
+                val sb = (sp and 0xFF) / 255f
 
-            // Porter-Duff / SVG compositing:
-            // Co = sa * ((1 - da) * Cs + da * B(Cb, Cs)) + (1 - sa) * da * Cb
-            // ao = sa + da * (1 - sa)
-            val outA = (sa + da * (1f - sa)).coerceIn(0f, 1f)
-            if (outA <= 0.001f) {
-                dstPixels[i] = 0
-                continue
+                val dr = ((dp ushr 16) and 0xFF) / 255f
+                val dg = ((dp ushr 8) and 0xFF) / 255f
+                val db = (dp and 0xFF) / 255f
+
+                val br = blendChannel(dr, sr, blendMode)
+                val bg = blendChannel(dg, sg, blendMode)
+                val bb = blendChannel(db, sb, blendMode)
+
+                val outA = (sa + da * (1f - sa)).coerceIn(0f, 1f)
+                if (outA <= 0.001f) {
+                    dstStrip[i] = 0
+                    continue
+                }
+
+                val compR = sa * ((1f - da) * sr + da * br) + (1f - sa) * da * dr
+                val compG = sa * ((1f - da) * sg + da * bg) + (1f - sa) * da * dg
+                val compB = sa * ((1f - da) * sb + da * bb) + (1f - sa) * da * db
+
+                val rOut = ((compR / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                val gOut = ((compG / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                val bOut = ((compB / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                val aOut = (outA * 255f).roundToInt().coerceIn(0, 255)
+
+                dstStrip[i] = (aOut shl 24) or (rOut shl 16) or (gOut shl 8) or bOut
             }
-
-            val compR = sa * ((1f - da) * sr + da * br) + (1f - sa) * da * dr
-            val compG = sa * ((1f - da) * sg + da * bg) + (1f - sa) * da * dg
-            val compB = sa * ((1f - da) * sb + da * bb) + (1f - sa) * da * db
-
-            val rOut = ((compR / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-            val gOut = ((compG / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-            val bOut = ((compB / outA).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-            val aOut = (outA * 255f).roundToInt().coerceIn(0, 255)
-
-            dstPixels[i] = (aOut shl 24) or (rOut shl 16) or (gOut shl 8) or bOut
+            out.setPixels(dstStrip, 0, w, 0, startY, w, rows)
+            startY += rows
         }
 
-        out.setPixels(dstPixels, 0, w, 0, 0, w, h)
+        if (scaledSrc !== source && !scaledSrc.isRecycled) scaledSrc.recycle()
         return out
     }
 
